@@ -87,14 +87,19 @@ object ChallengePagePolicy {
             return head.startsWith("<svg") || (head.startsWith("<?xml") && head.contains("<svg"))
         }
 
-        /** 已知二进制图片魔数：JPEG / PNG / GIF / WebP */
+        /** 已知二进制图片魔数：JPEG / PNG / GIF / WebP / BMP / AVIF */
         private fun isBinaryImageMagic(b: ByteArray): Boolean {
             fun u(i: Int) = b[i].toInt() and 0xFF
             return (b.size >= 3 && u(0) == 0xFF && u(1) == 0xD8 && u(2) == 0xFF) ||
                 (b.size >= 4 && u(0) == 0x89 && u(1) == 0x50 && u(2) == 0x4E && u(3) == 0x47) ||
                 (b.size >= 4 && u(0) == 0x47 && u(1) == 0x49 && u(2) == 0x46 && u(3) == 0x38) ||
                 (b.size >= 12 && u(0) == 0x52 && u(1) == 0x49 && u(2) == 0x46 && u(3) == 0x46 &&
-                    u(8) == 0x57 && u(9) == 0x45 && u(10) == 0x42 && u(11) == 0x50)
+                    u(8) == 0x57 && u(9) == 0x45 && u(10) == 0x42 && u(11) == 0x50) ||
+                // BMP：文件头固定以 "BM" 开头
+                (b.size >= 2 && u(0) == 0x42 && u(1) == 0x4D) ||
+                // AVIF：ISO BMFF 容器，第 4 字节起为 ftyp，主品牌 avif / avis
+                (b.size >= 12 && u(4) == 0x66 && u(5) == 0x74 && u(6) == 0x79 && u(7) == 0x70 &&
+                    u(8) == 0x61 && u(9) == 0x76 && u(10) == 0x69 && (u(11) == 0x66 || u(11) == 0x73))
         }
 
         /** 有效图片字节：以魔数/内容为准，不信任 Content-Type（验证盾可能返回伪装成图片类型的 HTML） */

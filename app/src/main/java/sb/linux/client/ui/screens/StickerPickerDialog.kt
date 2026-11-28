@@ -5,7 +5,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -22,6 +22,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import sb.linux.client.domain.sticker.StickerItem
@@ -29,6 +32,9 @@ import sb.linux.client.domain.sticker.StickerPickerConfig
 import sb.linux.client.domain.sticker.StickerScope
 import sb.linux.client.ui.content.StickerAsyncImage
 import sb.linux.client.ui.session.Session
+
+/** 最近使用上报专用作用域：不绑定弹窗生命周期，关闭面板不会中断已发起的上报 */
+private val stickerUsageScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 /**
  * 原生表情包选择器：对齐源站 sticker_pack 插件全部能力。
@@ -39,7 +45,7 @@ import sb.linux.client.ui.session.Session
  * - 分页与失败重试
  * - 「我的表情」下提供「管理我的表情」入口，关闭管理页返回后自动刷新列表
  */
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun StickerPickerDialog(
     session: Session,
@@ -63,7 +69,6 @@ internal fun StickerPickerDialog(
     var reloadNonce by remember { mutableIntStateOf(0) }
     var previewItem by remember { mutableStateOf<StickerItem?>(null) }
     var manageOpen by remember { mutableStateOf(false) }
-    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(config, scope, query, page, reloadNonce) {
         if (query.isNotEmpty() && page == 1) delay(180)
@@ -189,7 +194,7 @@ internal fun StickerPickerDialog(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            items(items, key = { "${it.id}:${it.url}" }) { item ->
+                            itemsIndexed(items, key = { index, item -> "${item.id}:${item.url}:$index" }) { _, item ->
                                 Box(
                                     modifier = Modifier
                                         .size(54.dp)
@@ -201,7 +206,7 @@ internal fun StickerPickerDialog(
                                                     statusText = reject
                                                 } else {
                                                     statusText = if (item.title.isNotBlank()) "已插入「${item.title}」" else "已插入表情"
-                                                    coroutineScope.launch { repo.recordUsage(config, item.id) }
+                                                    stickerUsageScope.launch { repo.recordUsage(config, item.id) }
                                                 }
                                             },
                                             onLongClick = { previewItem = item },
@@ -223,11 +228,12 @@ internal fun StickerPickerDialog(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    // 窄屏下分页按钮与「管理我的表情」自适应换行，避免互相挤压
+                    FlowRow(
+                        modifier = Modifier.weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (failed) {
                             OutlinedButton(onClick = { reloadNonce++ }) { Text("重试") }
@@ -252,7 +258,7 @@ internal fun StickerPickerDialog(
                     }
                     if (scope == StickerScope.MINE && config.manageUrl.isNotBlank()) {
                         TextButton(onClick = { manageOpen = true }) {
-                            Text("管理我的表情")
+                            Text("管理我的表情", maxLines = 1)
                         }
                     }
                 }
@@ -290,7 +296,7 @@ internal fun StickerPickerDialog(
                         statusText = reject
                     } else {
                         statusText = if (target.title.isNotBlank()) "已插入「${target.title}」" else "已插入表情"
-                        coroutineScope.launch { repo.recordUsage(config, target.id) }
+                        stickerUsageScope.launch { repo.recordUsage(config, target.id) }
                     }
                 }) { Text("插入") }
             },
@@ -420,9 +426,8 @@ private fun EmbeddedSourceWebPage(
                                 if (origin.scheme == "https" && sb.linux.client.common.network.Endpoints.isForumHost(origin.host)) {
                                     session.accountAuthenticationRepository.importWebCookies(finishedUrl)
                                 }
-                                val firstLoad = !initialLoadFinished
-                                initialLoadFinished = true
-                                if (firstLoad && initialContentSelector != null &&
+                                // 只有命中初始页面且真正执行了滚动才算完成：中途跳转不应提前消费掉这次定位
+                                if (!initialLoadFinished && initialContentSelector != null &&
                                     sb.linux.client.common.network.Endpoints.isInternal(origin.host) &&
                                     origin.path?.trimEnd('/') == initialPath?.trimEnd('/')
                                 ) {
@@ -430,6 +435,7 @@ private fun EmbeddedSourceWebPage(
                                         """(function(){var s=${org.json.JSONObject.quote(initialContentSelector)}.split(',');var t=s.map(function(x){return document.querySelector(x.trim())}).find(Boolean);if(t)t.scrollIntoView({block:'start'});})()""",
                                         null,
                                     )
+                                    initialLoadFinished = true
                                 }
                             }
                         }

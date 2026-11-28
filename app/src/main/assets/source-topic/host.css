@@ -34,7 +34,7 @@ html,body.lsb-content{margin:0!important;padding:0!important;min-height:0!import
 .lsb-image.is-sticker.is-error::after{font-size:16px}
 .lsb-image.is-sticker>img{display:inline-block;vertical-align:bottom;max-height:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .lsb-sticker-popover{position:absolute;z-index:9999;display:inline-flex;align-items:center;padding:3px;border:1px solid var(--lsb-line);border-radius:999px;background:var(--lsb-panel);box-shadow:0 6px 20px rgba(0,0,0,.22);transform:translateX(-50%)}
-.lsb-sticker-popover button{margin:0;padding:6px 14px;border:0;border-radius:999px;background:var(--lsb-accent);color:#fff;font:inherit;font-size:13px;font-weight:600;line-height:1.2;white-space:nowrap;cursor:pointer}
+.lsb-sticker-popover button{margin:0;padding:6px 14px;border:0;border-radius:999px;background:var(--lsb-accent);color:var(--lsb-on-accent, #fff);font:inherit;font-size:13px;font-weight:600;line-height:1.2;white-space:nowrap;cursor:pointer}
 .lsb-sticker-popover button:disabled{opacity:.7;cursor:default}
 @keyframes lsb-spin{to{transform:rotate(360deg)}}
 .lsb-search-hit{background:var(--warning-soft,#ffe49a);color:var(--text);padding:0}

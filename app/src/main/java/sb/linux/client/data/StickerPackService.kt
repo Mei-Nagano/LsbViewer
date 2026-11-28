@@ -5,11 +5,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import sb.linux.client.common.error.LsbException
 import sb.linux.client.common.network.Endpoints
 import sb.linux.client.domain.sticker.StickerCollectConfig
 import sb.linux.client.domain.sticker.StickerCollectResult
@@ -58,8 +60,11 @@ internal class StickerPackService(
             appendQueryParameter("p", page.coerceAtLeast(1).toString())
         }.build().toString()
         val json = client.getAjaxJsonForRepository(uri)
-        val array = json.optJSONArray("items")
-        val items = if (array == null) emptyList() else (0 until array.length()).mapNotNull { i ->
+        // 源站出错时返回 ok=false + message，而不是空列表：明确报错，不默默显示「没有表情」
+        val errorMessage = json.optString("message").trim().ifBlank { "表情加载失败，请重试" }
+        if (!json.optBoolean("ok", true)) throw LsbException(errorMessage)
+        val array = json.optJSONArray("items") ?: throw LsbException(errorMessage)
+        val items = (0 until array.length()).mapNotNull { i ->
             val obj = array.optJSONObject(i) ?: return@mapNotNull null
             val url = obj.optString("url").trim()
             val markdown = obj.optString("markdown")
@@ -78,9 +83,9 @@ internal class StickerPackService(
     override suspend fun recordUsage(config: StickerPickerConfig, stickerId: String) {
         if (config.recordUrl.isBlank() || stickerId.isBlank()) return
         recentMutex.withLock {
-            runCatching {
+            try {
                 val csrf = config.csrf.ifBlank { client.csrf() }
-                if (csrf.isBlank()) return@runCatching
+                if (csrf.isBlank()) return@withLock
                 val form = buildMap {
                     put("_csrf", csrf)
                     put("forum_id", config.forumId)
@@ -88,6 +93,10 @@ internal class StickerPackService(
                     if (config.isDirectMessages) put("context", config.context)
                 }
                 client.postForm(config.recordUrl, form)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // 最近使用上报失败不影响插入与后续操作
             }
         }
     }
@@ -101,6 +110,8 @@ internal class StickerPackService(
         val targetUrl = Endpoints.abs(imageUrl)
         val raw = try {
             client.fetchBytes(targetUrl)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             return@withContext StickerCollectResult(false, "无法读取这张图片")
         }
@@ -113,11 +124,13 @@ internal class StickerPackService(
                 path = config.collectUrl,
                 fields = mapOf("_csrf" to config.csrf, "title" to title.trim()),
                 fileField = "image",
-                fileName = "sticker",
+                fileName = "sticker" + uploadExtension(prepared.mime),
                 bytes = prepared.bytes,
                 mime = prepared.mime,
                 ajax = true,
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             return@withContext StickerCollectResult(false, "无法添加这张图片，请重试")
         }
@@ -192,6 +205,15 @@ internal class StickerPackService(
     }
 
     private fun tabKey(userId: String) = "sticker_pack_tab:$userId"
+
+    /** 上传文件名要带与 mime 匹配的扩展名，源站按扩展名判定图片类型 */
+    private fun uploadExtension(mime: String): String = when (mime) {
+        "image/png" -> ".png"
+        "image/jpeg" -> ".jpg"
+        "image/gif" -> ".gif"
+        "image/webp" -> ".webp"
+        else -> ""
+    }
 
     companion object {
         private const val MAX_PASSTHROUGH_BYTES = 2 * 1024 * 1024 // 2097152

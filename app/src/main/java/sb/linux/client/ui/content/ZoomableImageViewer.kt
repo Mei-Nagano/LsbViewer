@@ -18,7 +18,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import android.graphics.Bitmap
-import coil.compose.AsyncImage
 
 
 
@@ -87,6 +86,7 @@ internal fun ZoomableImage(
                 contentDescription = "放大图片",
                 contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
+                maxDecodePx = 1080,
             )
         }
     }

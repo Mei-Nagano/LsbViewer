@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import sb.linux.client.domain.topic.SourceEditorPage
 import sb.linux.client.domain.topic.SourceEditorDraft
+import sb.linux.client.domain.topic.SourceEditorExtension
 import sb.linux.client.ui.components.feedback.LoadingBox
 import sb.linux.client.ui.components.feedback.ErrorBox
 import sb.linux.client.ui.patterns.settings.SettingsChoiceRow
@@ -23,18 +24,18 @@ fun NewTopicScreen(session: Session, nav: NavHostController, editId: Long = 0L, 
     val path = sourceUrl?.takeIf { it.isNotBlank() } ?: if (editId > 0) "/topic_edit/$editId" else "/topic_edit"
     val identity = session.accountIdentityVersion
     var page by remember(identity, editId, path) { mutableStateOf<SourceEditorPage?>(null) }
-    var loading by remember(identity, editId) { mutableStateOf(true) }
-    var error by remember(identity, editId) { mutableStateOf<String?>(null) }
+    var loading by remember(identity, editId, path) { mutableStateOf(true) }
+    var error by remember(identity, editId, path) { mutableStateOf<String?>(null) }
     var busy by remember(identity, editId) { mutableStateOf(false) }
     var selected by rememberSaveable(identity, editId) { mutableIntStateOf(-1) }
-    var dirty by rememberSaveable(identity, editId) { mutableStateOf(false) }
+    var dirty by rememberSaveable(identity, editId, path) { mutableStateOf(false) }
     var draftBox by remember(identity, editId) { mutableStateOf(false) }
     var drafts by remember(identity, editId) { mutableStateOf<List<SourceEditorDraft>>(emptyList()) }
     var restoredDraft by remember(identity, editId) { mutableStateOf<SourceEditorDraft?>(null) }
     var restoredDraftId by rememberSaveable(identity, editId) { mutableStateOf<String?>(null) }
     var pendingRestore by remember(identity, editId) { mutableStateOf<SourceEditorDraft?>(null) }
     var draftRevision by remember(identity, editId) { mutableIntStateOf(0) }
-    var draftFields by rememberSaveable(identity, editId, stateSaver = listSaver<List<Pair<String, String>>, String>(
+    var draftFields by rememberSaveable(identity, editId, path, stateSaver = listSaver<List<Pair<String, String>>, String>(
         save = { fields -> fields.flatMap { listOf(it.first, it.second) } },
         restore = { fields -> fields.chunked(2).map { it[0] to it[1] } },
     )) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
@@ -50,7 +51,7 @@ fun NewTopicScreen(session: Session, nav: NavHostController, editId: Long = 0L, 
         }
         val draft = SourceEditorDraft(
             if (automatic) autoDraftId else java.util.UUID.randomUUID().toString(), account.userId, editId,
-            System.currentTimeMillis(), page?.extensions?.getOrNull(selected)?.toggle?.first.orEmpty(),
+            System.currentTimeMillis(), sourceExtensionDraftName(page?.extensions?.getOrNull(selected)),
             draftFields, automatic,
         )
         return runCatching { draftStore.save(draft) }.onSuccess {
@@ -63,7 +64,7 @@ fun NewTopicScreen(session: Session, nav: NavHostController, editId: Long = 0L, 
         if (draft.userId != account.userId || draft.topicId != editId) return
         restoredDraft = draft
         restoredDraftId = draft.id
-        selected = page?.extensions?.indexOfFirst { it.toggle.first == draft.extensionName } ?: -1
+        selected = page?.extensions?.let { matchSourceExtension(it, draft.extensionName) } ?: -1
         draftFields = draft.fields
         draftRevision++
         dirty = true
@@ -80,7 +81,7 @@ fun NewTopicScreen(session: Session, nav: NavHostController, editId: Long = 0L, 
                     if (dirty && draftFields.isNotEmpty()) {
                         restoredDraft = SourceEditorDraft(
                             restoredDraftId ?: autoDraftId, account.userId, editId, System.currentTimeMillis(),
-                            result.extensions.getOrNull(selected)?.toggle?.first.orEmpty(), draftFields, true,
+                            sourceExtensionDraftName(result.extensions.getOrNull(selected)), draftFields, true,
                         )
                     } else selected = result.extensions.indexOfFirst { it.selected }
                     page = result
@@ -136,12 +137,14 @@ fun NewTopicScreen(session: Session, nav: NavHostController, editId: Long = 0L, 
                         ?: fields.firstOrNull { it.name == "forum_id" }?.let { f ->
                             f.options.firstOrNull { it.selected }?.value ?: f.options.firstOrNull { !it.disabled }?.value ?: f.value
                         }.orEmpty()
-                    val activeStickerPicker = source.stickerPicker?.takeIf { picker ->
-                        picker.enabled && (picker.allowedForums.isEmpty() || selectedForumId in picker.allowedForums)
-                    }?.let { picker ->
-                        picker.copy(forumId = selectedForumId.ifBlank { picker.forumId })
+                    val activeStickerPicker = source.stickerPicker?.let { picker ->
+                        val effectiveForumId = selectedForumId
+                            .ifBlank { source.form.hidden.firstOrNull { it.first == "forum_id" }?.second.orEmpty() }
+                            .ifBlank { picker.forumId }
+                        picker.takeIf { picker.enabled && (picker.allowedForums.isEmpty() || effectiveForumId in picker.allowedForums) }
+                            ?.copy(forumId = effectiveForumId)
                     }
-                    key(identity, editId, draftRevision) { NativeAccountForm(form, session.accountManagementRepository, !busy,
+                    key(identity, editId, path, draftRevision) { NativeAccountForm(form, session.accountManagementRepository, !busy,
                         onDirty = { dirty = true }, hideDisabled = true,
                         bodyEditor = { text, change, enabled, uploadBusy, submit -> SourceBodyField(session, source, text, change, enabled, uploadBusy, submit, activeStickerPicker) },
                         onValuesChange = { draftFields = it },
@@ -181,4 +184,15 @@ fun NewTopicScreen(session: Session, nav: NavHostController, editId: Long = 0L, 
             confirmButton = { TextButton(onClick = { if (saveDraft(automatic = false)) restore(draft) }) { Text("恢复") } },
             dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("取消") } })
     }
+}
+
+/** 草稿里的扩展名带上 toggle 值，同一字段下不同扩展（如多种抽奖）不会互相串。 */
+private fun sourceExtensionDraftName(extension: SourceEditorExtension?): String =
+    extension?.toggle?.let { "${it.first}=${it.second}" }.orEmpty()
+
+/** 优先精确匹配 toggle 名+值，兼容旧草稿只存 toggle 名的情况。 */
+private fun matchSourceExtension(extensions: List<SourceEditorExtension>, name: String): Int {
+    if (name.isBlank()) return -1
+    val exact = extensions.indexOfFirst { "${it.toggle.first}=${it.toggle.second}" == name }
+    return if (exact >= 0) exact else extensions.indexOfFirst { it.toggle.first == name }
 }

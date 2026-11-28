@@ -36,10 +36,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavHostController
 import coil.compose.AsyncImage
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import sb.linux.client.common.error.LsbException
 import sb.linux.client.domain.account.AccountForm
 import sb.linux.client.domain.account.AccountSubmit
 import sb.linux.client.domain.account.LoginVerification
@@ -230,6 +232,8 @@ internal fun InviteRelayCard(
     }
 }
 
+private const val MAX_INVITE_RELAY_UPLOAD_BYTES = 10 * 1024 * 1024
+
 private data class PendingRelaySubmission(
     val actionUrl: String,
     val pairs: List<Pair<String, String>>,
@@ -262,6 +266,7 @@ internal fun InviteRelayDialog(
     var previewImage by remember(initialUrl) { mutableStateOf<ViewerImage?>(null) }
     var loadNonce by remember(initialUrl) { mutableIntStateOf(0) }
     var pendingNotice by remember(initialUrl) { mutableStateOf("") }
+    var submitNonce by remember(initialUrl) { mutableIntStateOf(0) }
 
     LaunchedEffect(currentUrl, loadNonce) {
         loading = true
@@ -295,10 +300,6 @@ internal fun InviteRelayDialog(
 
     fun goBack() {
         if (submitting) return
-        if (pendingConfirm != null) {
-            pendingConfirm = null
-            return
-        }
         val previous = history.removeLastOrNull()
         if (previous != null) {
             pendingNotice = ""
@@ -328,6 +329,8 @@ internal fun InviteRelayDialog(
                 statusError = true
             } finally {
                 submitting = false
+                // 一次性 CAP/PoW 令牌已被消耗，提交结束后让表单重新取一次
+                submitNonce++
             }
         }
     }
@@ -355,7 +358,7 @@ internal fun InviteRelayDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (history.isNotEmpty() || pendingConfirm != null) {
+                    if (history.isNotEmpty()) {
                         IconButton(onClick = ::goBack, enabled = !submitting) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
                         }
@@ -399,67 +402,7 @@ internal fun InviteRelayDialog(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    val confirm = pendingConfirm
                     when {
-                        confirm != null -> {
-                            Surface(
-                                shape = MaterialTheme.shapes.large,
-                                color = MaterialTheme.colorScheme.tertiaryContainer,
-                                border = if (confirm.claimWarning) BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary) else null,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    if (confirm.publishCode != null) {
-                                        Text(
-                                            "请核对以下邀请码是否正确，如果无效将会失去全站接力参与资格。",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        )
-                                        Surface(
-                                            shape = MaterialTheme.shapes.medium,
-                                            color = MaterialTheme.colorScheme.surface,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Text(
-                                                confirm.publishCode,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                            )
-                                        }
-                                    } else {
-                                        Text(
-                                            confirm.message,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = if (confirm.claimWarning) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        )
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                            ) {
-                                OutlinedButton(onClick = { pendingConfirm = null }, enabled = !submitting) {
-                                    Text("取消")
-                                }
-                                Button(
-                                    onClick = {
-                                        val target = confirm
-                                        pendingConfirm = null
-                                        executeSubmit(target.actionUrl, target.pairs, target.files)
-                                    },
-                                    enabled = !submitting,
-                                ) {
-                                    Text(confirm.confirmLabel)
-                                }
-                            }
-                        }
                         loading -> {
                             Box(
                                 modifier = Modifier.fillMaxWidth().height(140.dp),
@@ -493,6 +436,7 @@ internal fun InviteRelayDialog(
                                             executeSubmit(submission.actionUrl, submission.pairs, submission.files)
                                         }
                                     },
+                                    submitNonce = submitNonce,
                                 )
                             }
                         }
@@ -500,6 +444,55 @@ internal fun InviteRelayDialog(
                 }
             }
         }
+    }
+
+    // 确认弹窗作为覆盖层，底层表单（输入/文件/验证码）始终留在组合树中
+    val confirm = pendingConfirm
+    if (confirm != null) {
+        AlertDialog(
+            onDismissRequest = { if (!submitting) pendingConfirm = null },
+            title = { Text(confirm.confirmLabel) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val code = confirm.publishCode
+                    if (!code.isNullOrBlank()) {
+                        Text("请核对以下邀请码是否正确，如果无效将会失去全站接力参与资格。")
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                code,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+                    if (confirm.message.isNotBlank()) {
+                        Text(
+                            confirm.message,
+                            fontWeight = if (confirm.claimWarning) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val target = confirm
+                        pendingConfirm = null
+                        executeSubmit(target.actionUrl, target.pairs, target.files)
+                    },
+                    enabled = !submitting,
+                ) { Text(confirm.confirmLabel) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingConfirm = null }, enabled = !submitting) { Text("取消") }
+            },
+        )
     }
 
     previewImage?.let { img ->
@@ -515,6 +508,7 @@ private fun InviteRelayNodes(
     onOpenLink: (String) -> Unit,
     onImageClick: (String, String) -> Unit,
     onRequestSubmit: (PendingRelaySubmission) -> Unit,
+    submitNonce: Int,
 ) {
     val context = LocalContext.current
     Column(
@@ -680,7 +674,7 @@ private fun InviteRelayNodes(
                             if (expanded) {
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                 Box(Modifier.padding(12.dp)) {
-                                    InviteRelayNodes(node.children, enabled, onOpenView, onOpenLink, onImageClick, onRequestSubmit)
+                                    InviteRelayNodes(node.children, enabled, onOpenView, onOpenLink, onImageClick, onRequestSubmit, submitNonce)
                                 }
                             }
                         }
@@ -700,7 +694,7 @@ private fun InviteRelayNodes(
                             if (node.title.isNotBlank()) {
                                 Text(node.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             }
-                            InviteRelayNodes(node.children, enabled, onOpenView, onOpenLink, onImageClick, onRequestSubmit)
+                            InviteRelayNodes(node.children, enabled, onOpenView, onOpenLink, onImageClick, onRequestSubmit, submitNonce)
                         }
                     }
                 }
@@ -710,6 +704,7 @@ private fun InviteRelayNodes(
                         relayForm = node.value,
                         enabled = enabled,
                         onRequestSubmit = onRequestSubmit,
+                        submitNonce = submitNonce,
                     )
                 }
             }
@@ -722,12 +717,13 @@ private fun InviteRelayFormView(
     relayForm: InviteRelayForm,
     enabled: Boolean,
     onRequestSubmit: (PendingRelaySubmission) -> Unit,
+    submitNonce: Int,
 ) {
     val form: AccountForm = relayForm.form
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val verificationGateway = LocalAccountVerificationGateway.current
-    val values = remember(form.id, form.action) {
+    val values = remember(form) {
         mutableStateMapOf<Int, String>().apply {
             form.fields.forEachIndexed { index, field ->
                 this[index] = if (field.type == "select") {
@@ -737,42 +733,67 @@ private fun InviteRelayFormView(
             }
         }
     }
-    val checked = remember(form.id, form.action) {
+    val checked = remember(form) {
         mutableStateMapOf<Int, Boolean>().apply {
             form.fields.forEachIndexed { i, f -> this[i] = f.checked }
         }
     }
-    val radio = remember(form.id, form.action) {
+    val radio = remember(form) {
         mutableStateMapOf<String, String>().apply {
             form.fields.filter { it.type == "radio" && it.checked }.forEach { this[it.name] = it.value }
         }
     }
-    val selectedFiles = remember(form.id, form.action) { mutableStateMapOf<String, InviteRelayFileUpload>() }
+    val selectedFiles = remember(form) { mutableStateMapOf<String, InviteRelayFileUpload>() }
     var pickingField by remember { mutableStateOf<String?>(null) }
     var captchaAnswer by remember(form) { mutableStateOf("") }
     var captchaRevision by remember(form) { mutableIntStateOf(0) }
     var validationError by remember(form) { mutableStateOf<String?>(null) }
+
+    // 提交结束后一次性 CAP/PoW 令牌已失效，重新取一枚
+    LaunchedEffect(submitNonce) {
+        if (submitNonce > 0 && form.verification != null) {
+            captchaAnswer = ""
+            captchaRevision++
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val fieldName = pickingField
         pickingField = null
         if (uri == null || fieldName.isNullOrBlank()) return@rememberLauncherForActivityResult
         scope.launch {
-            val uploaded = withContext(Dispatchers.IO) {
-                runCatching {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
-                    val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-                    val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                        if (c.moveToFirst()) c.getString(0) else null
+            try {
+                val uploaded = withContext(Dispatchers.IO) {
+                    val resolver = context.contentResolver
+                    val declaredSize = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+                    }
+                    if (declaredSize != null && declaredSize > MAX_INVITE_RELAY_UPLOAD_BYTES) {
+                        throw LsbException("文件超过 10MB，请重新选择")
+                    }
+                    val bytes = resolver.openInputStream(uri)?.use { input ->
+                        val buffer = ByteArrayOutputStream()
+                        val chunk = ByteArray(8 * 1024)
+                        while (true) {
+                            val read = input.read(chunk)
+                            if (read < 0) break
+                            buffer.write(chunk, 0, read)
+                            if (buffer.size() > MAX_INVITE_RELAY_UPLOAD_BYTES) throw LsbException("文件超过 10MB，请重新选择")
+                        }
+                        buffer.toByteArray()
+                    } ?: throw LsbException("无法读取所选文件")
+                    val mime = resolver.getType(uri) ?: "image/jpeg"
+                    val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
                     } ?: "evidence.jpg"
                     InviteRelayFileUpload(fieldName, name, mime, bytes)
-                }.getOrNull()
-            }
-            if (uploaded != null) {
+                }
                 selectedFiles[fieldName] = uploaded
                 validationError = null
-            } else {
-                validationError = "读取所选文件失败"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                validationError = error.message?.takeIf { it.isNotBlank() } ?: "读取所选文件失败"
             }
         }
     }
@@ -796,10 +817,20 @@ private fun InviteRelayFormView(
             }
             if (button.name.isNotBlank()) add(button.name to button.value)
         }
-        // 必填校验
+        // 必填校验（含 checkbox/radio 这类无文本值的控件）
         form.fields.forEachIndexed { i, f ->
-            if (!f.disabled && f.required && f.type != "file" && f.type != "checkbox" && f.type != "radio") {
-                if (values[i].orEmpty().trim().isBlank()) {
+            if (f.disabled || !f.required) return@forEachIndexed
+            when (f.type) {
+                "file" -> Unit
+                "checkbox" -> if (checked[i] != true) {
+                    validationError = "请勾选${f.label}"
+                    return
+                }
+                "radio" -> if (radio[f.name].isNullOrBlank()) {
+                    validationError = "请选择${f.label}"
+                    return
+                }
+                else -> if (values[i].orEmpty().trim().isBlank()) {
                     validationError = "请填写${f.label}"
                     return
                 }
@@ -823,7 +854,7 @@ private fun InviteRelayFormView(
                 is LoginVerification.Native -> listOf("native_captcha_token" to verification.token, "native_captcha_answer" to captchaAnswer)
                 null -> emptyList()
             }
-        } catch (error: sb.linux.client.common.error.LsbException) {
+        } catch (error: LsbException) {
             validationError = error.message
             captchaAnswer = ""
             captchaRevision++
@@ -834,12 +865,14 @@ private fun InviteRelayFormView(
         validationError = null
 
         val btnMeta = relayForm.submitMeta[buttonIndex]
-        val confirmMessage = btnMeta?.confirmMessage.orEmpty().ifBlank { relayForm.confirmMessage }
         val isPublish = relayForm.publishConfirm
         val isClaim = btnMeta?.claimConfirm == true
+        val confirmMessage = btnMeta?.confirmMessage.orEmpty().ifBlank { relayForm.confirmMessage }
+            .ifBlank { if (isPublish) "请确认邀请码信息无误后再发布。" else "" }
+        // 只有表单确实带 name="code" 且填了值才展示码框，避免空码框误导
         val publishCode = if (isPublish) {
             val codeIdx = form.fields.indexOfFirst { it.name == "code" }
-            values[codeIdx].orEmpty().trim()
+            codeIdx.takeIf { it >= 0 }?.let { values[it].orEmpty().trim() }?.takeIf { it.isNotBlank() }
         } else null
 
         val confirmLabel = when {
@@ -981,6 +1014,9 @@ private fun InviteRelayFormView(
             }
         } else if (verification is LoginVerification.Pow && verificationGateway != null) {
             PowVerificationWidget(verification, verificationGateway, { captchaAnswer = it; validationError = null }, revision = captchaRevision)
+            TextButton(onClick = { captchaAnswer = ""; captchaRevision++ }) {
+                Text("重新验证")
+            }
         } else if (verification is LoginVerification.Native) {
             OutlinedTextField(
                 value = captchaAnswer,

@@ -5,7 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -118,6 +119,7 @@ internal fun ZoomImageViewer(urls: List<String>, initialIndex: Int, onDismiss: (
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ZoomImageViewer(
     images: List<ViewerImage>,
@@ -134,7 +136,7 @@ internal fun ZoomImageViewer(
     // 长按图片 → 保存确认弹窗
     var saveTarget by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
-    var collecting by remember { mutableStateOf(false) }
+    var collectingUrls by remember { mutableStateOf(emptySet<String>()) }
     var collectStatus by remember { mutableStateOf<String?>(null) }
     val collectedUrls = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
     val currentImage = images[pagerState.currentPage]
@@ -197,22 +199,26 @@ internal fun ZoomImageViewer(
                     }
                     if (showCollect) {
                         val alreadyCollected = collectedUrls[currentImage.url] == true
-                        Row(
+                        // 窄屏下按钮与状态提示会自动换行，不互相挤压
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             FilledTonalButton(
-                                enabled = !collecting && !alreadyCollected,
+                                enabled = currentImage.url !in collectingUrls && !alreadyCollected,
                                 onClick = {
                                     val target = currentImage
-                                    collecting = true
+                                    collectingUrls = collectingUrls + target.url
                                     collectStatus = "正在添加…"
                                     scope.launch {
-                                        val result = onCollectSticker(target)
-                                        if (images.getOrNull(pagerState.currentPage)?.url == target.url) {
-                                            collecting = false
+                                        try {
+                                            val result = onCollectSticker(target)
                                             if (result.ok) collectedUrls[target.url] = true
-                                            collectStatus = result.message
+                                            if (images.getOrNull(pagerState.currentPage)?.url == target.url) {
+                                                collectStatus = result.message
+                                            }
+                                        } finally {
+                                            collectingUrls = collectingUrls - target.url
                                         }
                                     }
                                 },

@@ -92,21 +92,18 @@ internal fun SourceBodyField(session: Session, page: SourceEditorPage, text: Str
             Column(Modifier.fillMaxSize().imePadding().systemBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) { editorContent() }
         }
     } else editorContent()
-    if (stickerOpen) {
-        val activePicker = stickerPicker?.takeIf { it.enabled }
-        if (activePicker != null) {
-            StickerPickerDialog(
-                session = session,
-                config = activePicker,
-                onDismiss = { stickerOpen = false },
-                onInsert = { item ->
-                    update(replaceReplySelection(body, item.markdown))
-                    null
-                },
-            )
-        } else {
-            stickerOpen = false
-        }
+    val activePicker = stickerPicker?.takeIf { it.enabled }
+    LaunchedEffect(activePicker) { if (activePicker == null) stickerOpen = false }
+    if (stickerOpen && activePicker != null) {
+        StickerPickerDialog(
+            session = session,
+            config = activePicker,
+            onDismiss = { stickerOpen = false },
+            onInsert = { item ->
+                update(replaceReplySelection(body, item.markdown))
+                null
+            },
+        )
     }
     tool?.let { action ->
         SourceEditorInsertDialog(action, body.text.substring(body.selection.min, body.selection.max), onDismiss = { tool = null },

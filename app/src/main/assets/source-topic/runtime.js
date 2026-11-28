@@ -3,14 +3,18 @@
     const list = document.getElementById('lsb-posts');
     let options = {}, query = '', scheduled = false;
     const saved = new Map();
-    let popover = null, popoverBtn = null, popoverUrl = '', suppressClickUntil = 0, pressTimer = null, pressStart = null;
+    let popover = null, popoverBtn = null, popoverUrl = '', suppressClickUntil = 0, pressTimer = null, pressStart = null, closeTimer = null;
     const closePopover = () => {
+        if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
         if (popover) { popover.remove(); popover = null; popoverBtn = null; popoverUrl = ''; }
     };
     const showStickerPopover = (wrap, img) => {
         if (!options.canCollectSticker || !isCollectEligible(img)) return;
-        closePopover();
         const rawUrl = imageSource(img);
+        // touchstart 长按定时器与 contextmenu 可能先后触发：已展示同一张图时直接复用，避免重建闪动
+        if (popover && popoverUrl === rawUrl) return;
+        clearPress();
+        closePopover();
         const alt = (img.alt || img.title || '').trim();
         const rect = wrap.getBoundingClientRect();
         const box = document.createElement('div');
@@ -146,6 +150,8 @@
     window.lsbContent = {
         update(next) {
             options = next;
+            // 重排 DOM 会丢掉浮窗的定位参照，先收起再排
+            closePopover();
             const rows = new Map(Array.from(list.querySelectorAll(':scope > [data-post-id]'),el=>[el.dataset.postId,el]));
             const desired = [];
             const slot = document.getElementById('lsb-native-slot') || document.createElement('li');slot.id='lsb-native-slot';slot.style.height=next.slotHeight+'px';
@@ -188,7 +194,7 @@
             if (ok) {
                 popoverBtn.textContent = '已加入我的表情';
                 popoverBtn.disabled = true;
-                setTimeout(closePopover, 800);
+                closeTimer = setTimeout(() => { closeTimer = null; closePopover(); }, 800);
             } else {
                 popoverBtn.textContent = '加入我的表情';
                 popoverBtn.disabled = false;

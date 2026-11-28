@@ -9,20 +9,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import sb.linux.client.domain.topic.SourceTopicTag
 import sb.linux.client.domain.topic.TitleBadge
+import sb.linux.client.ui.theme.LocalDarkTheme
 import sb.linux.client.ui.theme.sourceTitleColor
+import sb.linux.client.ui.theme.sourceTitleSurface
 
 /** plugins.css 的标签语义与日夜变量；不把源站状态重新染成应用主题色。 */
 @Composable
 internal fun SourceTopicTagView(tag: SourceTopicTag, modifier: Modifier = Modifier,
     textStyle: TextStyle = MaterialTheme.typography.labelSmall) {
     val classes = tag.classes.split(' ').toSet()
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val dark = LocalDarkTheme.current
     val role = when {
         "is-ended" in classes || "finished" in classes -> "text-muted"
         "drawn" in classes -> "success"
@@ -59,6 +61,8 @@ internal fun SourceTopicTagView(tag: SourceTopicTag, modifier: Modifier = Modifi
         TitleBadge(name = "", sourceStyle = "--gacha-color:$raw"), "color", fallback, dark) } ?: fallback
     foreground = inlineColor("color", foreground)
     background = inlineColor("background", inlineColor("background-color", background))
+    // 半透明标签底色叠到源站面板色上，避免透出应用动态卡片色。
+    if (background.alpha < 1f) background = background.compositeOver(sourceTitleSurface(dark))
     if ("virtual-card-list-price" in classes) {
         Text(tag.label, modifier, color = foreground, style = textStyle, fontWeight = FontWeight.SemiBold)
     } else Surface(modifier = modifier, shape = if ("hot-discussions-badge" in classes) RoundedCornerShape(6.dp) else CircleShape, color = background) {

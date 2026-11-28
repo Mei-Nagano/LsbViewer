@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavHostController
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import sb.linux.client.common.network.Endpoints
 import sb.linux.client.domain.topic.PostEntry
@@ -31,7 +32,7 @@ internal fun SourceTopicContent(page: TopicPageData, session: Session, nav: NavH
     var image by remember(page.topicId) { mutableStateOf<ViewerImage?>(null) }
     var user by remember(page.topicId, session.avatarInfoCardEnabled) { mutableStateOf<Long?>(null) }
     var sourceActions by remember(page.topicId) { mutableStateOf<PostEntry?>(null) }
-    var displayedInviteRelay by remember(page) { mutableStateOf(page.inviteRelay) }
+    var displayedInviteRelay by remember(page.topicId, page.inviteRelay) { mutableStateOf(page.inviteRelay) }
     var inviteRelayDialogUrl by remember(page.topicId) { mutableStateOf<String?>(null) }
     fun scroll(top: Float) {
         scope.launch { listState.animateScrollToItem(topicMainItemIndex(page), top.toInt().coerceAtLeast(0)) }
@@ -55,17 +56,28 @@ internal fun SourceTopicContent(page: TopicPageData, session: Session, nav: NavH
                     )
                 }
                 "collect-sticker" -> {
-                    val url = uri.getQueryParameter("url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                    // 浮窗按 url 回写按钮状态，因此回调用源始 url，而不是校验后的 url
+                    val rawUrl = uri.getQueryParameter("url").orEmpty()
+                    val url = rawUrl.takeIf(sb.linux.client.data.StickerPackHtmlParser::isCollectableImageUrl)
                     val alt = uri.getQueryParameter("alt").orEmpty().trim()
                     val collectConfig = page.stickerCollect?.takeIf { it.enabled }
-                    if (url != null && collectConfig != null) {
-                        scope.launch {
+                    fun reportCollected(ok: Boolean) {
+                        ui.sourceBrowser?.evaluateJavascript(
+                            "window.lsbContent&&window.lsbContent.stickerCollectResult(${org.json.JSONObject.quote(rawUrl)},$ok)",
+                            null,
+                        )
+                    }
+                    if (url == null || collectConfig == null) reportCollected(false)
+                    else scope.launch {
+                        try {
                             val result = session.stickerPackRepository.collectImage(collectConfig, url, alt)
                             session.showToast(result.message)
-                            ui.sourceBrowser?.evaluateJavascript(
-                                "window.lsbContent&&window.lsbContent.stickerCollectResult(${org.json.JSONObject.quote(url)},${result.ok})",
-                                null,
-                            )
+                            reportCollected(result.ok)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            session.showToast(error.message ?: "表情添加失败")
+                            reportCollected(false)
                         }
                     }
                 }

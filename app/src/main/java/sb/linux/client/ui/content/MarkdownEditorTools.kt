@@ -17,7 +17,8 @@ private data class EditorTool(val icon: ImageVector, val label: String, val befo
 
 @Composable
 fun MarkdownEditorTools(onInsert: (String, String, String) -> Unit, onUpload: () -> Unit, uploading: Boolean = false,
-    onAdvanced: ((String) -> Unit)? = null, topic: Boolean = true, onSticker: (() -> Unit)? = null) {
+    onAdvanced: ((String) -> Unit)? = null, topic: Boolean = true, onSticker: (() -> Unit)? = null,
+    enabled: Boolean = true) {
     val tools = listOf(
         EditorTool(Icons.Filled.SentimentSatisfied, "表情", "").takeIf { onSticker != null },
         EditorTool(Icons.Filled.FormatBold, "粗体", "**", "**", "粗体"),
@@ -48,7 +49,7 @@ fun MarkdownEditorTools(onInsert: (String, String, String) -> Unit, onUpload: ()
                             else if (tool.label == "上传图片") onUpload()
                             else if (onAdvanced != null && tool.label in setOf("链接", "插入图片", "插入视频", "插入公式", "表格", "回复可见")) onAdvanced(tool.label)
                             else onInsert(tool.before, tool.after, tool.placeholder)
-                        }, enabled = tool.label != "上传图片" || !uploading) {
+                        }, enabled = enabled && (tool.label != "上传图片" || !uploading)) {
                             if (tool.label == "上传图片" && uploading) AppInlineLoading(size = 20.dp)
                             else Icon(tool.icon, tool.label, Modifier.size(20.dp))
                         }

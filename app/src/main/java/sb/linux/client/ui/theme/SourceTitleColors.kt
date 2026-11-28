@@ -13,7 +13,11 @@ internal fun sourceTitleColor(title: TitleBadge, property: String, fallback: Col
         val parts = it.split(':', limit = 2)
         if (parts.size == 2) parts[0].trim() to parts[1].trim() else null
     }.toMap()
-    val raw = values["--gacha-$property"] ?: return fallback
+    // 源站只有 UR 称号下发 --gacha-dark-*，其余称号只给 --gacha-color/bg/border，深色下回退查同名浅色变量。
+    val sharedProperty = property.removePrefix("dark-")
+    val sharedValue = values["--gacha-$sharedProperty"]
+        .takeIf { sharedProperty == "color" || sharedProperty == "bg" || sharedProperty == "border" }
+    val raw = values["--gacha-$property"] ?: sharedValue ?: return fallback
     val palette = if (dark) mapOf(
         "warning" to "#f6a04e", "warning-soft" to "#252019",
         "danger" to "#f47278", "danger-soft" to "#241b20",
@@ -34,7 +38,7 @@ internal fun sourceTitleColor(title: TitleBadge, property: String, fallback: Col
         "panel" to "#ffffff", "bg" to "#f4f4f4", "inverse-text" to "#ffffff",
     )
     val value = if (raw.startsWith("var(--")) {
-        val inner = raw.removePrefix("var(--").substringBefore(')')
+        val inner = raw.removePrefix("var(--").substringBeforeLast(')')
         val key = inner.substringBefore(',').trim()
         palette[key] ?: inner.substringAfter(',', "").trim().takeIf { it.isNotEmpty() }
     } else raw

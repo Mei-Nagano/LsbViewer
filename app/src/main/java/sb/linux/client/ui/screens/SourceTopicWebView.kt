@@ -29,6 +29,7 @@ import sb.linux.client.platform.webview.WebViewDoh
 import sb.linux.client.platform.webview.LinkWindowClient
 import sb.linux.client.ui.LocalShowUid
 import java.io.ByteArrayInputStream
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 @Composable
@@ -42,6 +43,7 @@ internal fun SourceTopicWebView(page: TopicPageData, view: TopicScreenViewState,
     val theme = "--lsb-text:${css(colors.onSurface)};--lsb-muted:${css(colors.onSurfaceVariant)};" +
         "--lsb-panel:${css(colors.surface)};--lsb-bg:${css(colors.surfaceContainerLow)};--lsb-line:${css(colors.outlineVariant)};" +
         "--lsb-accent:${css(colors.primary)};--lsb-accent-soft:${css(colors.primaryContainer)};" +
+        "--lsb-on-accent:${css(colors.onPrimary)};" +
         "--lsb-on-accent-soft:${css(colors.onPrimaryContainer)};--lsb-screen-height:${screenHeight}px;"
     val dark = sb.linux.client.ui.theme.LocalDarkTheme.current
     val shell = remember(page.contentStyles, dark, theme) {
@@ -72,6 +74,7 @@ internal fun SourceTopicWebView(page: TopicPageData, view: TopicScreenViewState,
     val currentUpdate by rememberUpdatedState(update)
     fun collectMetrics(web: WebView) {
         web.evaluateJavascript("JSON.stringify(window.lsbContent?window.lsbContent.metrics():null)") { result ->
+            if (browser !== web || !web.isAttachedToWindow || !ui.sourceReady) return@evaluateJavascript
             runCatching {
                 val encoded = org.json.JSONTokener(result).nextValue() as? String
                 if (encoded == null || encoded == "null") { ui.sourceLoadError = true; return@runCatching }
@@ -79,6 +82,12 @@ internal fun SourceTopicWebView(page: TopicPageData, view: TopicScreenViewState,
                 geometry.update(JSONObject(encoded), web.width)
             }
         }
+    }
+    LaunchedEffect(ui.sourceReady, geometry.ready, browser) {
+        if (!ui.sourceReady || geometry.ready) return@LaunchedEffect
+        delay(120)
+        val web = browser ?: return@LaunchedEffect
+        if (browser === web && web.isAttachedToWindow && ui.sourceReady && !geometry.ready) collectMetrics(web)
     }
     Box(Modifier.fillMaxWidth().height(with(density) { geometry.height.toDp() }.coerceAtLeast(1.dp))
         .onGloballyPositioned {
@@ -91,7 +100,9 @@ internal fun SourceTopicWebView(page: TopicPageData, view: TopicScreenViewState,
         AndroidView(modifier = Modifier.fillMaxWidth().height(with(density) { geometry.height.toDp() }.coerceAtLeast(1.dp))
             .onSizeChanged { size ->
                 if (size.width > 0 && ui.sourceReady && !geometry.ready) {
-                    browser?.let { web -> web.post { collectMetrics(web) } }
+                    browser?.let { web -> web.post {
+                        if (browser === web && web.isAttachedToWindow && ui.sourceReady) collectMetrics(web)
+                    } }
                 }
             },
             factory = { context ->
@@ -117,7 +128,12 @@ internal fun SourceTopicWebView(page: TopicPageData, view: TopicScreenViewState,
                     showJsDialog = windows::showJsDialog,
                     chooseFiles = chooseFiles, onTitle = windows::title) {
                     override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                        if (message.message() == "lsb-content-layout") { post { collectMetrics(this@apply) }; return true }
+                        if (message.message() == "lsb-content-layout") {
+                            post {
+                                if (browser === this@apply && isAttachedToWindow && ui.sourceReady) collectMetrics(this@apply)
+                            }
+                            return true
+                        }
                         return false
                     }
                 }

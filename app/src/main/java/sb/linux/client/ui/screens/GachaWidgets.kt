@@ -23,14 +23,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import sb.linux.client.ui.theme.LocalAppSpacing
+import sb.linux.client.ui.theme.LocalDarkTheme
+import sb.linux.client.ui.theme.sourceTitleSurface
 import sb.linux.client.domain.gacha.GachaAction
 import sb.linux.client.domain.gacha.GachaPoolRow
 import sb.linux.client.domain.gacha.GachaTitleItem
@@ -40,11 +41,11 @@ import sb.linux.client.ui.titleRarityColor
 // ---------------- 称号页面共用视觉件 ----------------
 // 稀有度色是强调色，不参与「禁止页面染色」的中性化；容器仍取主题表面色。
 
-/** 稀有度强调色：深色主题下提亮源站配色，保证与深背景的对比度。 */
+/** 稀有度强调色：跟随源站日夜配色，深色下用深色调色表。 */
 @Composable
 internal fun rarityAccent(rarity: String): Color {
-    val (base, _) = titleRarityColor(rarity)
-    return if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) lerp(base, Color.White, 0.3f) else base
+    val dark = LocalDarkTheme.current
+    return titleRarityColor(rarity, dark).first
 }
 /** 稀有度从高到低的排序权重；源站没列出的稀有度排在末尾。 */
 internal fun rarityOrder(rarity: String): Int =
@@ -139,7 +140,9 @@ internal fun RarityCard(
 @Composable
 internal fun RarityPill(rarity: String) {
     val accent = rarityAccent(rarity)
-    Surface(shape = MaterialTheme.shapes.small, color = accent.copy(alpha = 0.14f)) {
+    val dark = LocalDarkTheme.current
+    Surface(shape = MaterialTheme.shapes.small,
+        color = accent.copy(alpha = 0.14f).compositeOver(sourceTitleSurface(dark))) {
         Text(
             rarity,
             Modifier.padding(horizontal = 7.dp, vertical = 2.dp),

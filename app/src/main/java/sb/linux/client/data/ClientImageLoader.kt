@@ -1,6 +1,7 @@
 package sb.linux.client.data
 
 import android.content.Context
+import android.util.LruCache
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,7 +21,15 @@ internal class ClientImageLoader(
     private data class CachedImage(val bytes: ByteArray, val fetchedAt: Long) {
         fun isFresh(now: Long): Boolean = now - fetchedAt in 0 until 60_000L
     }
-    private val avatarMemoryCache = java.util.concurrent.ConcurrentHashMap<String, CachedImage>()
+    /** 头像内存缓存：按字节数淘汰（LRU），避免大图/动图把进程内存顶爆 */
+    private val avatarMemoryCache = object : LruCache<String, CachedImage>(AVATAR_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: CachedImage): Int = value.bytes.size
+    }
+
+    /** 表情动图内存缓存：与头像缓存完全隔离，只驻留 <= 2MB 的动图字节 */
+    private val animatedMemoryCache = object : LruCache<String, ByteArray>(ANIMATED_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: ByteArray): Int = value.size
+    }
     private val avatarInFlight = java.util.concurrent.ConcurrentHashMap<Pair<Long, String>, CompletableDeferred<ByteArray>>()
     private val cacheLock = Any()
     private var cacheGeneration = 0L
@@ -33,7 +42,7 @@ internal class ClientImageLoader(
      */
     /** 同步窥探头像内存缓存（无网络/磁盘 IO）：列表滚动时缓存命中的头像首帧直接出图，
      *  免去 IO 协程调度与占位符→图片的跳变（快滑掉帧与头像闪现的主因） */
-    fun peekAvatarBytes(url: String): ByteArray? = avatarMemoryCache[url]?.bytes
+    fun peekAvatarBytes(url: String): ByteArray? = avatarMemoryCache.get(url)?.bytes
 
     fun cacheSize(): Long = synchronized(cacheLock) {
         avatarCacheDir.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
@@ -41,23 +50,37 @@ internal class ClientImageLoader(
 
     fun clearCache() = synchronized(cacheLock) {
         cacheGeneration++
-        avatarMemoryCache.clear()
+        avatarMemoryCache.evictAll()
+        animatedMemoryCache.evictAll()
         avatarCacheDir.listFiles()?.filter { it.isFile }?.forEach { file ->
             check(file.delete() || !file.exists()) { "头像缓存清理失败" }
         }
     }
 
-    suspend fun fetchBytes(url: String): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun fetchBytes(url: String): ByteArray =
+        // 动图默认走独立缓存：单张动图动辄几 MB，不能挤进头像 LRU
+        if (looksAnimatedUrl(url)) fetchAnimatedBytes(url) else fetchCached(url, storeInAvatarCache = true)
+
+    /** 表情动图字节：只把 <= 2MB 的动图放进独立 LRU，超过阈值的直接用后即释放，不驻留内存缓存 */
+    suspend fun fetchAnimatedBytes(url: String): ByteArray {
+        animatedMemoryCache.get(url)?.let { return it }
+        val bytes = fetchCached(url, storeInAvatarCache = false)
+        if (bytes.size <= ANIMATED_ENTRY_MAX_BYTES) animatedMemoryCache.put(url, bytes)
+        return bytes
+    }
+
+    private suspend fun fetchCached(url: String, storeInAvatarCache: Boolean): ByteArray = withContext(Dispatchers.IO) {
         // v3 不继承旧版忽略版本参数写入的永久缓存。
         val cacheFile = File(avatarCacheDir, "v3_${url.hashCode().toString(16)}.dat")
         val generation = synchronized(cacheLock) {
             val now = System.currentTimeMillis()
-            avatarMemoryCache[url]?.takeIf { it.isFresh(now) }?.let { return@withContext it.bytes }
-            if (avatarMemoryCache[url] == null && cacheFile.exists()) {
+            val memEntry = if (storeInAvatarCache) avatarMemoryCache.get(url) else null
+            memEntry?.takeIf { it.isFresh(now) }?.let { return@withContext it.bytes }
+            if (memEntry == null && cacheFile.exists()) {
                 val cached = runCatching { cacheFile.readBytes() }.getOrDefault(ByteArray(0))
                 if (isValidImage(cached)) {
                     val entry = CachedImage(cached, cacheFile.lastModified())
-                    avatarMemoryCache[url] = entry
+                    if (storeInAvatarCache) avatarMemoryCache.put(url, entry)
                     if (entry.isFresh(now)) return@withContext cached
                 } else runCatching { cacheFile.delete() }
             }
@@ -72,7 +95,9 @@ internal class ClientImageLoader(
             val bytes = fetchImageBytes(url)
             synchronized(cacheLock) {
                 if (generation == cacheGeneration) {
-                    avatarMemoryCache[url] = CachedImage(bytes, System.currentTimeMillis())
+                    if (storeInAvatarCache) {
+                        avatarMemoryCache.put(url, CachedImage(bytes, System.currentTimeMillis()))
+                    }
                     runCatching { cacheFile.writeBytes(bytes) }
                 }
             }
@@ -128,4 +153,13 @@ internal class ClientImageLoader(
         return result ?: throw LsbException("图片加载失败")
     }
 
+    private fun looksAnimatedUrl(url: String): Boolean =
+        ANIMATABLE_URL.containsMatchIn(url)
+
+    private companion object {
+        const val AVATAR_CACHE_BYTES = 8 * 1024 * 1024
+        const val ANIMATED_CACHE_BYTES = 4 * 1024 * 1024
+        const val ANIMATED_ENTRY_MAX_BYTES = 2 * 1024 * 1024
+        val ANIMATABLE_URL = Regex("""\.(?:gif|webp)(?:$|[?#])""", RegexOption.IGNORE_CASE)
+    }
 }

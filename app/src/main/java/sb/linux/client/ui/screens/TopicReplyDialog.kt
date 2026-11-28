@@ -26,6 +26,7 @@ import androidx.compose.ui.window.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import sb.linux.client.ui.content.HtmlContent
+import sb.linux.client.ui.content.MarkdownEditorTools
 import sb.linux.client.domain.account.LoginVerification
 /** 回复编辑：底部抽屉，预填引用内容，Markdown 工具栏 + 人机验证（照搬源站编辑器）。
  *  title/submitLabel/showToolbar 可定制：私信等场景复用此编辑器但隐藏 Markdown 工具栏。
@@ -185,12 +186,14 @@ fun ReplyDialog(
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    if (showToolbar) ReplyToolbar(
+                    if (showToolbar) MarkdownEditorTools(
                         onInsert = { b, a, p -> body = applySourceEditorMarkup(body, b, a, p) },
-                        onUploadImage = ::chooseImage,
-                        imageUploadBusy = imageUploadBusy,
+                        onUpload = ::chooseImage,
+                        uploading = imageUploadBusy,
                         onAdvanced = { tool = it },
+                        topic = false,
                         onSticker = activeStickerPicker?.let { { stickerOpen = true } },
+                        enabled = !busy && !imageUploadBusy,
                     )
                     Spacer(Modifier.height(8.dp))
                     if (showToolbar) SourceEditorMediaControls(media, editorMedia, !busy && !imageUpload.uploading)
@@ -258,12 +261,14 @@ fun ReplyDialog(
                 }
             }
             Spacer(Modifier.height(4.dp))
-            if (showToolbar) ReplyToolbar(
+            if (showToolbar) MarkdownEditorTools(
                 onInsert = { b, a, p -> body = applySourceEditorMarkup(body, b, a, p) },
-                onUploadImage = ::chooseImage,
-                imageUploadBusy = imageUploadBusy,
+                onUpload = ::chooseImage,
+                uploading = imageUploadBusy,
                 onAdvanced = { tool = it },
+                topic = false,
                 onSticker = activeStickerPicker?.let { { stickerOpen = true } },
+                enabled = !busy && !imageUploadBusy,
             )
             Spacer(Modifier.height(8.dp))
             if (showToolbar) SourceEditorMediaControls(media, editorMedia, !busy && !imageUpload.uploading)

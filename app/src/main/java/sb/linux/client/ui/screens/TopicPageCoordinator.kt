@@ -44,8 +44,9 @@ internal class TopicPageCoordinator(
                 totalPages = page.totalPages,
             )
         }
-        if (combined.posts.any { it.floor == 0 }) combined
-        else pageCache.get(topicId, 1)?.let { mergeMainPage(it, combined) } ?: combined
+        if (combined.posts.any { it.floor == 0 }) return@runCatching combined
+        val firstPage = pageCache.get(topicId, 1) ?: return null
+        mergeMainPage(firstPage, combined)
     }.getOrNull()
 
     fun commentsPerPage(): Int = browseSettings.current().commentsPerPage.coerceAtLeast(1)
@@ -215,8 +216,14 @@ internal class TopicPageCoordinator(
 
     /** 源站第 2 页及以上不返回主楼（floor == 0）；从带 ?p=N / ?floor=N / ?replyid=N 的链接进入时补齐第 1 页主楼与面板。 */
     private suspend fun ensureMainPost(targetPage: TopicPageData): TopicPageData {
-        if (targetPage.posts.any { it.floor == 0 }) return targetPage
-        val firstPage = runCatching { source.load(topicId, 1) }.getOrNull() ?: return targetPage
+        if (targetPage.page <= 1 || targetPage.posts.any { it.floor == 0 }) return targetPage
+        val firstPage = try {
+            source.load(topicId, 1)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return targetPage
+        }
         return mergeMainPage(firstPage, targetPage)
     }
 
@@ -229,6 +236,11 @@ internal class TopicPageCoordinator(
             posts = mergedPosts,
             donateUrl = targetPage.donateUrl ?: firstPage.donateUrl,
             virtualCard = targetPage.virtualCard ?: firstPage.virtualCard,
+            canFavorite = targetPage.canFavorite || firstPage.canFavorite,
+            favorited = targetPage.favorited || firstPage.favorited,
+            favAction = if (targetPage.canFavorite) targetPage.favAction else firstPage.favAction,
+            quickReplyAuthor = targetPage.quickReplyAuthor.ifBlank { firstPage.quickReplyAuthor },
+            csrf = targetPage.csrf.ifBlank { firstPage.csrf },
             viewsText = targetPage.viewsText.ifBlank { firstPage.viewsText },
             repliesText = targetPage.repliesText.ifBlank { firstPage.repliesText },
             redPacket = targetPage.redPacket ?: firstPage.redPacket,
@@ -242,7 +254,7 @@ internal class TopicPageCoordinator(
             forumMove = targetPage.forumMove ?: firstPage.forumMove,
             styledTags = targetPage.styledTags.ifEmpty { firstPage.styledTags },
             footerPanels = targetPage.footerPanels.ifEmpty { firstPage.footerPanels },
-            contentStyles = targetPage.contentStyles.ifEmpty { firstPage.contentStyles },
+            contentStyles = (firstPage.contentStyles + targetPage.contentStyles).distinct(),
             nodes = targetPage.nodes.ifEmpty { firstPage.nodes },
             stickerCollect = targetPage.stickerCollect ?: firstPage.stickerCollect,
         )

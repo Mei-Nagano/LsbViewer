@@ -26,8 +26,8 @@ internal class SourceEditorService(private val client: LsbClient) : SourceEditor
             val copy = panel.clone()
             copy.removeAttr("hidden")
             copy.select("[hidden]").forEach { it.removeAttr("hidden") }
-            copy.select("[disabled]").forEach { it.removeAttr("disabled") }
-            copy.select("[data-topic-extension-toggle], .invite-relay-choice").remove()
+            if (!toggle.hasAttr("checked")) copy.select("[disabled]").filter { it.tagName() != "option" }.forEach { it.removeAttr("disabled") }
+            copy.select("[data-topic-extension-toggle], .invite-relay-choice:has([data-topic-extension-toggle])").remove()
             val wrapper = Element("form").attr("method", "post").attr("action", response.url)
             wrapper.appendChild(copy)
             val parsed = AccountManagementParser.parseForm(wrapper, response.url)

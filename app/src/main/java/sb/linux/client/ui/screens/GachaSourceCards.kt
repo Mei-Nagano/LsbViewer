@@ -28,7 +28,7 @@ internal fun GachaSourceBadge(title: TitleBadge) {
     val colors = gachaBadgeColors(title)
     val dark = LocalDarkTheme.current
     val border = sourceTitleColor(title, if (dark) "dark-border" else "border", colors.first, dark)
-    val serialBg = (if (title.rarity.startsWith("UR")) sourceTitleColor(title,
+    val serialBg = (if (title.rarity.startsWith("UR", ignoreCase = true)) sourceTitleColor(title,
         if (dark) "dark-serial-bg" else "serial-bg", colors.first, dark) else colors.first)
         .compositeOver(colors.second)
     Surface(shape = RoundedCornerShape(6.dp), color = colors.second, border = BorderStroke(1.dp, border)) {
@@ -38,7 +38,7 @@ internal fun GachaSourceBadge(title: TitleBadge) {
             Text(title.name, color = colors.first, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, false))
             val serial = title.serial.ifBlank { title.rarity }
             Surface(color = serialBg, shape = RoundedCornerShape(4.dp)) {
-                Text(serial, Modifier.padding(horizontal = 4.dp), color = if (title.rarity.startsWith("UR") && !dark) colors.first else Color.White,
+                Text(serial, Modifier.padding(horizontal = 4.dp), color = if (title.rarity.startsWith("UR", ignoreCase = true) && !dark) colors.first else Color.White,
                     style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             }
         }

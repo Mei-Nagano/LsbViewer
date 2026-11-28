@@ -22,16 +22,19 @@ internal object InviteRelayHtmlParser {
         val stockText = stats?.selectFirst(".invite-relay-stock")?.text()?.trim().orEmpty()
         val totalText = stats?.selectFirst(".invite-relay-total")?.text()?.trim().orEmpty()
         val quotaText = stats?.selectFirst(".invite-relay-quota")?.text()?.trim().orEmpty()
-        val pendingBadge = section.selectFirst(".invite-relay-pending-badge")?.text()?.trim().orEmpty()
-        val forceNotice = section.selectFirst(".invite-relay-force-notice")
+        val pendingBadge = section.selectFirst(".invite-relay-pending-badge")?.takeIf { !it.hasAttr("hidden") }
+            ?.text()?.trim().orEmpty()
+        val forceNotice = section.selectFirst(".invite-relay-force-notice")?.takeIf { !it.hasAttr("hidden") }
         val forceNoticeTitle = forceNotice?.selectFirst("> strong")?.text()?.trim().orEmpty()
         val forceNoticeBody = forceNotice?.selectFirst("> span")?.text()?.trim().orEmpty()
             .ifBlank { forceNotice?.text()?.removePrefix(forceNoticeTitle)?.trim().orEmpty() }
-        val deadlineText = section.selectFirst(".invite-relay-deadline")?.text()?.trim().orEmpty()
+        val deadlineText = section.selectFirst(".invite-relay-deadline")?.takeIf { !it.hasAttr("hidden") }
+            ?.text()?.trim().orEmpty()
 
         val statusNotes = section.children().mapNotNull { child ->
             if (child.hasAttr("hidden")) return@mapNotNull null
             if (child.hasClass("invite-relay-panel-head") ||
+                child.hasClass("invite-relay-stats") ||
                 child.hasClass("invite-relay-force-notice") ||
                 child.hasClass("invite-relay-actions") ||
                 child.hasClass("invite-relay-deadline") ||
@@ -69,7 +72,6 @@ internal object InviteRelayHtmlParser {
     fun parseViewHtml(url: String, title: String, html: String): InviteRelayViewData {
         val base = Endpoints.abs(url)
         val doc = Jsoup.parseBodyFragment(html, base).body()
-        doc.select("script, style").remove()
         val nodes = parseChildren(doc, base)
         return InviteRelayViewData(
             url = base,
@@ -77,6 +79,10 @@ internal object InviteRelayHtmlParser {
             nodes = nodes,
         )
     }
+
+    private val imagePathRegex = Regex("""\.(png|jpe?g|gif|webp|bmp|avif)(?:[?#]|$)""", RegexOption.IGNORE_CASE)
+
+    private fun looksLikeImage(url: String): Boolean = imagePathRegex.containsMatchIn(url)
 
     private fun parseChildren(container: Element, base: String): List<InviteRelayNode> =
         container.childNodes().flatMap { node ->
@@ -136,11 +142,18 @@ internal object InviteRelayHtmlParser {
             return if (src.isNotBlank()) listOf(InviteRelayNode.EvidenceImage(src, element.attr("alt"))) else emptyList()
         }
 
-        // 超链接
+        // 超链接：包着图片且无实质正文（或 href 直接指向图片）时按举证大图处理
         if (tag == "a" && element.hasAttr("href")) {
             val resolved = AccountManagementParser.resolve(base, element.attr("href"))
             if (resolved.isBlank()) return emptyList()
-            val label = element.text().trim().ifBlank { element.selectFirst("img")?.attr("alt").orEmpty() }.ifBlank { "查看" }
+            val img = element.selectFirst("img")
+            val alt = img?.attr("alt")?.trim().orEmpty()
+            val text = element.text().trim()
+            if (img != null && (looksLikeImage(resolved) || text.isBlank() || text == alt)) {
+                val imageUrl = if (looksLikeImage(resolved)) resolved else AccountManagementParser.resolve(base, img.attr("src"))
+                if (imageUrl.isNotBlank()) return listOf(InviteRelayNode.EvidenceImage(imageUrl, alt))
+            }
+            val label = text.ifBlank { alt }.ifBlank { "查看" }
             return listOf(InviteRelayNode.Link(label, resolved))
         }
 
@@ -181,7 +194,7 @@ internal object InviteRelayHtmlParser {
         }
 
         // 纯文本段落
-        if (tag in setOf("p", "small", "span", "strong", "div") &&
+        if (tag in setOf("p", "small", "span", "strong") &&
             element.select("form, button, a[href], img, details, ul, ol, input, [data-invite-relay-open], .invite-relay-code").isEmpty()
         ) {
             val text = element.text().trim()
@@ -247,7 +260,9 @@ internal object InviteRelayHtmlParser {
         val href = el.attr("href").trim()
         val rawUrl = openUrl.ifBlank { href }
         if (rawUrl.isBlank()) return null
-        val resolved = AccountManagementParser.resolve(base, rawUrl).ifBlank { Endpoints.abs(rawUrl) }
+        // resolve 返回空串说明链接已被过滤（javascript:/# 等），不能拼回非法地址
+        val resolved = AccountManagementParser.resolve(base, rawUrl)
+        if (resolved.isBlank()) return null
         val label = el.text().trim()
         if (label.isBlank()) return null
         val style = when {

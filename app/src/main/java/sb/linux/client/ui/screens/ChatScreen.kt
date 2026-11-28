@@ -372,9 +372,13 @@ private fun ChatBubble(
                                                     ),
                                             )
                                             if (showAddMenu) {
+                                                // 浮窗上移量按 dp 换算成 px，高 DPI 机型不会盖住表情
+                                                val popupOffset = with(androidx.compose.ui.platform.LocalDensity.current) {
+                                                    androidx.compose.ui.unit.IntOffset(0, (-44).dp.roundToPx())
+                                                }
                                                 androidx.compose.ui.window.Popup(
                                                     alignment = Alignment.TopCenter,
-                                                    offset = androidx.compose.ui.unit.IntOffset(0, -110),
+                                                    offset = popupOffset,
                                                     onDismissRequest = { if (!addingSticker) showAddMenu = false },
                                                 ) {
                                                     Surface(
