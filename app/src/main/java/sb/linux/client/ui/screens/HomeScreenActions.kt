@@ -45,7 +45,9 @@ internal class HomeScreenActions(
 
     fun refresh() {
         if (pageState.loading || pageState.loadingMore) return
-        val foldNew = session.collapseNewTopics && current.topics.isNotEmpty()
+        // 优选用 before 游标续页，下拉刷新直接重置第 1 页与游标链，不走折叠新帖。
+        val foldNew = session.collapseNewTopics && current.topics.isNotEmpty() &&
+            session.homeBrowse.homeCombo != RANKING_COMBO
         current.scrollIndex = 0
         current.scrollOffset = 0
         if (!foldNew) pageViewModel.setPendingTopics(emptyList())

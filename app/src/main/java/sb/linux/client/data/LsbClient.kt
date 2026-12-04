@@ -147,7 +147,7 @@ class LsbClient(
 
     class Resp(val url: String, val html: String, val code: Int)
 
-    suspend fun get(path: String): Resp = requestExecutor.get(path)
+    suspend fun get(path: String, ajax: Boolean = false): Resp = requestExecutor.get(path, ajax)
 
     /** 请求首页触发一次 UAM，成功后头像/图片后续即可带上会话 Cookie */
     suspend fun ensureAccess() = requestExecutor.ensureAccess()

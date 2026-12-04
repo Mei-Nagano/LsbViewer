@@ -21,9 +21,10 @@ internal class ClientRequestExecutor(
     private val challengeDetected: (String) -> Boolean,
     private val solveVerification: suspend (String, String) -> Boolean,
     private val recordCsrf: (String) -> Unit,
-) {    suspend fun get(path: String): Resp = withContext(Dispatchers.IO) {
+) {    suspend fun get(path: String, ajax: Boolean = false): Resp = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(Endpoints.abs(path))
             .header("User-Agent", userAgent)
+            .apply { if (ajax) header("X-Requested-With", "XMLHttpRequest") }
             .build()
         repeat(3) {
             http.newCall(req).execute().use { r ->

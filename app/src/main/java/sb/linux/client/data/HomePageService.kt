@@ -18,10 +18,8 @@ internal class HomePageService(
 
     override suspend fun load(sort: String, page: Int): HomePage {
         val path = if (sort == RANKING_SORT) {
-            if (page <= 1) {
-                rankingCursors.clear()
-                "/resource_vote_ranking"
-            } else {
+            if (page <= 1) "/resource_vote_ranking"
+            else {
                 val cursor = rankingCursors[page] ?: error("优选翻页游标已过期，请刷新列表")
                 "/resource_vote_ranking?before=$cursor"
             }
@@ -54,6 +52,7 @@ internal class HomePageService(
         val (topics, sourcePagination) = TopicListParser.parseTopicList(response.html)
         // 优选没有页码，只有「下一页」带 before 游标的链接：把游标接到下一页，总页数按已知的下一页推算。
         val pagination = if (sort == RANKING_SORT) {
+            if (requestedPage <= 1) rankingCursors.clear()
             val nextLink = document.select(".pagination-bar a[href*=before]")
                 .let { links -> links.firstOrNull { it.text().contains("下一页") } ?: links.lastOrNull() }
             val next = Regex("[?&]before=([^&\"']+)").find(nextLink?.attr("href").orEmpty())

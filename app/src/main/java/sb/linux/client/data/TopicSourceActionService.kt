@@ -2,7 +2,6 @@ package sb.linux.client.data
 
 import java.net.URI
 import org.json.JSONObject
-import sb.linux.client.common.error.LsbException
 import sb.linux.client.common.network.Endpoints
 import sb.linux.client.domain.account.*
 import sb.linux.client.domain.topic.*
@@ -27,16 +26,11 @@ internal class TopicSourceActionService(private val client: LsbClient, private v
 
     /** 帖子底部操作面板由 topic_footer_actions 插件按需返回 {ok, html}；红包面板直接返回 HTML。 */
     private suspend fun fetchPanelHtml(url: String): String {
-        val json = try {
-            client.getAjaxJsonForRepository(url)
-        } catch (error: LsbException) {
-            if (error.message == "接口未返回 JSON") null else throw error
-        }
-        if (json == null) {
-            val response = client.get(url)
-            check(response.code in 200..299 && !response.url.contains("/login")) { "操作面板不可用" }
-            return response.html
-        }
+        val response = client.get(url, ajax = true)
+        check(response.code in 200..299 && !response.url.contains("/login")) { "操作面板不可用" }
+        val body = response.html.trimStart()
+        if (!body.startsWith("{")) return response.html
+        val json = JSONObject(body)
         check(json.optBoolean("ok") || json.optInt("ok") == 1) {
             json.optString("message").ifBlank { "操作面板不可用" }
         }
