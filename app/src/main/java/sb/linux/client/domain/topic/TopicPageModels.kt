@@ -71,8 +71,8 @@ data class TopicPageData(
     val forumMove: TopicForumMove? = null,
     val styledTags: List<SourceTopicTag> = emptyList(),
     val footerPanels: List<sb.linux.client.domain.account.AccountNode.Link> = emptyList(),
-    // 底部操作区里源站直接渲染好的表单（失活、置顶等），不经 data-panel-url 二次请求。
-    val footerActions: List<sb.linux.client.domain.account.AccountForm> = emptyList(),
+    // 底部操作区里源站直接渲染好的折叠项（失活、高亮等），默认收起，点击按钮再展开表单。
+    val footerActions: List<TopicFooterAction> = emptyList(),
     val contentStyles: List<String> = emptyList(),
     val nodes: List<sb.linux.client.domain.community.NodeLink> = emptyList(),
     val stickerCollect: sb.linux.client.domain.sticker.StickerCollectConfig? = null,
@@ -88,6 +88,13 @@ data class TopicReplyForm(val action: String, val fields: Map<String, String>,
     val stickerPicker: sb.linux.client.domain.sticker.StickerPickerConfig? = null)
 
 /** 未申请状态与可用操作均来自源站，不在客户端猜测字数、权限或冷却规则。 */
+data class TopicFooterAction(
+    val id: String,
+    val label: String,
+    val notice: String = "",
+    val forms: List<sb.linux.client.domain.account.AccountForm> = emptyList(),
+)
+
 data class EssenceApplication(
     val title: String,
     val note: String,

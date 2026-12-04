@@ -5,11 +5,12 @@ import org.jsoup.nodes.Element
 import sb.linux.client.common.network.Endpoints
 import sb.linux.client.domain.account.AccountForm
 import sb.linux.client.domain.account.AccountNode
+import sb.linux.client.domain.topic.TopicFooterAction
 
 /**
  * 源站帖子底部操作区（topic_footer_actions 插件）：
- * `.topic-footer-actions-item` 带 data-panel-url 的按需请求面板，不带的由源站直接渲染表单。
- * 能做什么完全由服务端下发的表单决定。
+ * `.topic-footer-actions-item` 带 data-panel-url 的按需请求面板，不带的由源站直接渲染表单；
+ * 两者在源站都是默认折叠的 <details>，客户端同样保持折叠为横排按钮，点击后再展开。
  */
 internal object TopicSourceActionsParser {
     private const val ITEM_SELECTOR = "[data-topic-footer-actions] .topic-footer-actions-item"
@@ -32,10 +33,23 @@ internal object TopicSourceActionsParser {
             }
             .distinctBy { it.url }
 
-    fun inlineForms(doc: Document, base: String): List<AccountForm> =
-        doc.select("$ITEM_SELECTOR:not([data-panel-url])").flatMapIndexed { itemIndex, item ->
-            if (isNativeHandled(item.attr("data-topic-footer-action").trim(), "")) emptyList()
-            else forms(item, base, prefix = "footer:$itemIndex")
+    fun inlineActions(doc: Document, base: String): List<TopicFooterAction> =
+        doc.select("$ITEM_SELECTOR:not([data-panel-url])").mapIndexedNotNull { itemIndex, item ->
+            val actionKey = item.attr("data-topic-footer-action").trim()
+            if (isNativeHandled(actionKey, "")) return@mapIndexedNotNull null
+            val parsedForms = forms(item, base, prefix = "footer:$itemIndex")
+            if (parsedForms.isEmpty()) return@mapIndexedNotNull null
+            val label = item.selectFirst("summary")?.text()?.trim().orEmpty()
+                .ifBlank { parsedForms.firstOrNull()?.buttons?.firstOrNull()?.label.orEmpty() }
+                .ifBlank { actionKey.ifBlank { "帖子操作" } }
+            val notice = item.clone().apply { select("summary, form").remove() }
+                .select("p").eachText().map(String::trim).filter(String::isNotBlank).joinToString("\n")
+            TopicFooterAction(
+                id = item.id().ifBlank { "footer-item:$itemIndex:$label" },
+                label = label,
+                notice = notice,
+                forms = parsedForms,
+            )
         }
 
     /** 面板内可独立提交的表单；删除回帖的表单要先选中回帖，不能当成独立操作。 */

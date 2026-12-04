@@ -38,7 +38,8 @@ internal class TopicSourceActionService(private val client: LsbClient, private v
     }
 
     suspend fun submit(page: TopicPageData, form: AccountForm, fields: List<Pair<String, String>>): TopicActionResult {
-        val available = page.posts.flatMap { it.sourceActions } + page.footerActions +
+        val available = page.posts.flatMap { it.sourceActions } +
+            page.footerActions.flatMap { it.forms } +
             panels[page.topicId to page.csrf].orEmpty()
         val original = available.firstOrNull { it.id == form.id } ?: error("操作表单已失效，请刷新帖子")
         val actions = listOf(original.action) + original.buttons.filter { it.enabled }.map { it.action }.filter(String::isNotBlank)

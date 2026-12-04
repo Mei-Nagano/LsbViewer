@@ -50,38 +50,86 @@ private fun TopicActionForms(forms: List<AccountForm>, context: TopicSourceActio
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TopicFooterSourceActions(page: TopicPageData, session: Session, interactions: TopicInteractionViewModel,
     onRefresh: () -> Unit) {
     val loggedIn = session.account.loginState.loggedIn
     if ((page.footerPanels.isEmpty() && page.footerActions.isEmpty()) || !loggedIn) return
     val owner = session.accountIdentityVersion
-    var open by remember(page, owner) { mutableStateOf<String?>(null) }
+    var openInlineId by remember(page, owner) { mutableStateOf<String?>(null) }
+    var openPanelUrl by remember(page, owner) { mutableStateOf<String?>(null) }
     var panel by remember(page, owner) { mutableStateOf<AccountManagementPage?>(null) }
     var loading by remember(page, owner) { mutableStateOf(false) }
     var error by remember(page, owner) { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // 源站直接渲染好的底部操作（如作者失活、置顶）无需再请求面板。
-        if (page.footerActions.isNotEmpty()) {
-            TopicActionForms(page.footerActions, TopicSourceActionContext(page, session, interactions, onRefresh))
-        }
-        page.footerPanels.forEach { link -> OutlinedButton(shape = RoundedCornerShape(12.dp), enabled = !loading, onClick = {
-            if (open == link.url && error == null) { open = null; panel = null }
-            else {
-                open = link.url; panel = null; error = null; loading = true
-                interactions.loadSourcePanel(page, link.url) { result ->
-                    if (session.accountIdentityVersion == owner) {
-                        loading = false
-                        result.onSuccess { panel = it }.onFailure { error = it.message ?: "读取操作失败" }
+    val actionContext = TopicSourceActionContext(page, session, interactions, onRefresh)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 与源站 topic_footer_actions 一致：全部操作默认折叠成一排紧凑按钮，点击哪项才展开哪项。
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            page.footerActions.forEach { action ->
+                val selected = openInlineId == action.id
+                FooterActionToggleButton(label = action.label, selected = selected, enabled = !loading) {
+                    openPanelUrl = null; panel = null; error = null
+                    openInlineId = if (selected) null else action.id
+                }
+            }
+            page.footerPanels.forEach { link ->
+                val selected = openPanelUrl == link.url
+                FooterActionToggleButton(label = link.label, selected = selected, enabled = !loading) {
+                    openInlineId = null
+                    if (selected && error == null) {
+                        openPanelUrl = null; panel = null
+                    } else {
+                        openPanelUrl = link.url; panel = null; error = null; loading = true
+                        interactions.loadSourcePanel(page, link.url) { result ->
+                            if (session.accountIdentityVersion == owner) {
+                                loading = false
+                                result.onSuccess { panel = it }.onFailure { error = it.message ?: "读取操作失败" }
+                            }
+                        }
                     }
                 }
             }
-        }) { Text(link.label) } }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        panel?.let { value ->
-            value.nodes.filterIsInstance<AccountNode.Text>().forEach { Text(it.value, style = MaterialTheme.typography.bodySmall) }
-            TopicActionForms(value.nodes.filterIsInstance<AccountNode.Form>().map { it.value }, TopicSourceActionContext(page, session, interactions, onRefresh))
         }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        val openInline = page.footerActions.firstOrNull { it.id == openInlineId }
+        if (openInline != null) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (openInline.notice.isNotBlank()) {
+                        Text(openInline.notice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TopicActionForms(openInline.forms, actionContext)
+                }
+            }
+        }
+        panel?.let { value ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    value.nodes.filterIsInstance<AccountNode.Text>().forEach {
+                        Text(it.value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TopicActionForms(value.nodes.filterIsInstance<AccountNode.Form>().map { it.value }, actionContext)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FooterActionToggleButton(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    if (selected) {
+        FilledTonalButton(shape = RoundedCornerShape(12.dp), enabled = enabled, onClick = onClick) { Text(label) }
+    } else {
+        OutlinedButton(shape = RoundedCornerShape(12.dp), enabled = enabled, onClick = onClick) { Text(label) }
     }
 }
