@@ -96,7 +96,7 @@ internal fun InvitationManagementCard(node: AccountNode.Invitation, repository: 
     enabled: Boolean, onDirty: () -> Unit, onSubmit: (AccountForm, List<Pair<String, String>>) -> Unit) {
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
-    var copied by remember(node.link) { mutableStateOf("") }
+    var copied by remember(node.link, node.codes) { mutableStateOf("") }
     fun copy(label: String, text: String) {
         if (text.isBlank()) return
         clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
@@ -110,8 +110,12 @@ internal fun InvitationManagementCard(node: AccountNode.Invitation, repository: 
     var escrowQuantity by remember(node.form) {
         mutableStateOf(node.form?.fields?.firstOrNull { it.name == "remaining_count" }?.value.orEmpty())
     }
-    val escrowTarget = escrowQuantity.toLongOrNull()?.times(node.cost.toLongOrNull() ?: 0L)
-    val purchaseTotal = quantity.toLongOrNull()?.times(node.unitCost.toLongOrNull() ?: 0L)
+    val escrowTarget = escrowQuantity.toLongOrNull()?.takeIf { it >= 0 }?.let { q ->
+        node.cost.toLongOrNull()?.times(q)
+    }
+    val purchaseTotal = quantity.toLongOrNull()?.takeIf { it > 0 }?.let { q ->
+        node.unitCost.toLongOrNull()?.times(q)
+    }
     AccountSectionCard(node.title.ifBlank { if (node.codes.isNotEmpty()) "我的邀请码" else "我的邀请链接" }, node.description) {
         val spacing = LocalAppSpacing.current
         if (node.link.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically,

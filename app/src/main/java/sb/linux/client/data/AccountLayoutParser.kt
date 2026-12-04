@@ -119,9 +119,25 @@ internal object AccountLayoutParser {
             )) else emptyList()
         val stats = root.select(".invite-center-stats > div").map { it.selectFirst("span")?.text().orEmpty() to it.selectFirst("strong")?.text().orEmpty() }
         val users = root.selectFirst(".invite-center-list")
-        return invitee + listOf(AccountNode.Statistics(stats)) + listOfNotNull(users?.let {
-            val body = it.clone().apply { select("h2").remove() }
-            AccountNode.Section(it.selectFirst("h2")?.text().orEmpty(), "", children(body))
-        })
+        val remainder = root.clone().apply {
+            select(
+                ".invite-center-link, .invite-center-stats, .invite-center-list, " +
+                    "[data-invite-center-code-list], .invite-center-code-list, " +
+                    "form.invite-center-escrow-form, form[data-invite-center-unit-cost], " +
+                    "form:has(input[name=invite_center_quantity]), " +
+                    "script, style, svg, .breadcrumb, .profile-toolbar, .sidebar, .mobile-forum-strip, .topic-toolbar",
+            ).remove()
+            if (card == null) {
+                select("p.muted, .invite-center-rule, .invite-center-link-status, .invite-center-status-value").remove()
+                select("> strong").remove()
+            }
+        }
+        return invitee +
+            listOfNotNull(stats.takeIf { it.isNotEmpty() }?.let { AccountNode.Statistics(it) }) +
+            listOfNotNull(users?.let {
+                val body = it.clone().apply { select("h2").remove() }
+                AccountNode.Section(it.selectFirst("h2")?.text().orEmpty(), "", children(body))
+            }) +
+            children(remainder)
     }
 }

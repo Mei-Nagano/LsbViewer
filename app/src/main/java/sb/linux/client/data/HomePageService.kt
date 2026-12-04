@@ -1,5 +1,6 @@
 package sb.linux.client.data
 
+import java.util.concurrent.ConcurrentHashMap
 import sb.linux.client.domain.community.HomeSessionObservation
 
 import sb.linux.client.domain.community.HomeBrowseRepository
@@ -13,11 +14,19 @@ internal class HomePageService(
     private val updateUnread: (Int) -> Unit,
 ) : HomeBrowseRepository {
     // 优选页只接受 before 游标翻页（?p= 会被源站忽略），按页码记住上一页给出的游标。
-    private val rankingCursors = mutableMapOf<Int, String>()
+    private val rankingCursors = ConcurrentHashMap<Int, String>()
 
     override suspend fun load(sort: String, page: Int): HomePage {
-        if (sort == RANKING_SORT && page <= 1) rankingCursors.clear()
-        return loadPath(buildPath(sort, page), sort, page)
+        val path = if (sort == RANKING_SORT) {
+            if (page <= 1) {
+                rankingCursors.clear()
+                "/resource_vote_ranking"
+            } else {
+                val cursor = rankingCursors[page] ?: error("优选翻页游标已过期，请刷新列表")
+                "/resource_vote_ranking?before=$cursor"
+            }
+        } else buildPath(sort, page)
+        return loadPath(path, sort, page)
     }
 
     override suspend fun loadFollowing(view: FollowingView, page: Int, userId: Long): HomePage {
@@ -45,9 +54,11 @@ internal class HomePageService(
         val (topics, sourcePagination) = TopicListParser.parseTopicList(response.html)
         // 优选没有页码，只有「下一页」带 before 游标的链接：把游标接到下一页，总页数按已知的下一页推算。
         val pagination = if (sort == RANKING_SORT) {
-            val next = Regex("[?&]before=([^&\"']+)").find(
-                document.selectFirst(".pagination-bar a[href*=before]")?.attr("href").orEmpty(),
-            )?.groupValues?.get(1)
+            val nextLink = document.select(".pagination-bar a[href*=before]")
+                .let { links -> links.firstOrNull { it.text().contains("下一页") } ?: links.lastOrNull() }
+            val next = Regex("[?&]before=([^&\"']+)").find(nextLink?.attr("href").orEmpty())
+                ?.groupValues?.get(1)
+                ?.takeIf { it != rankingCursors[requestedPage] }
             if (next != null) rankingCursors[requestedPage + 1] = next else rankingCursors.remove(requestedPage + 1)
             requestedPage to if (next != null) requestedPage + 1 else requestedPage
         } else sourcePagination
@@ -62,8 +73,6 @@ internal class HomePageService(
     }
 
     private fun buildPath(sort: String, page: Int): String = when {
-        sort == RANKING_SORT -> rankingCursors[page]?.let { "/resource_vote_ranking?before=$it" }
-            ?: "/resource_vote_ranking"
         sort == "hot" -> "/hot_discussions?p=$page"
         sort == "footprint" -> "/unread_topic_notice_footprint?p=$page"
         sort == "essence" -> "/topic_essence_review_list?p=$page"

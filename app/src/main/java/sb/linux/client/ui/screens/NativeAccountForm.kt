@@ -130,7 +130,7 @@ internal fun NativeAccountForm(
         val verifiedPairs = pairs.filterNot { it.first in verificationNames } + verificationPairs
         failure = validateAccountForm(form.copy(fields = allFields.filterIndexed { index, field -> index !in removedIndices && included(field) }), pairs)
         if (failure == null) {
-            if (form.method == "post" && (form.confirmation.isNotBlank() || Regex("支付|购买|扩容|赠送|删除|回收|熔炼|合成|屏蔽|抽|托管").containsMatchIn(button.label))) confirm = button to verifiedPairs
+            if (form.method == "post" && (form.confirmation.isNotBlank() || Regex("支付|购买|扩容|赠送|删除|回收|熔炼|合成|屏蔽|抽|托管|失活").containsMatchIn(button.label))) confirm = button to verifiedPairs
             else onSubmit(form.copy(action = button.action.ifBlank { form.action }, method = button.method.ifBlank { form.method }), verifiedPairs)
         }
     }
@@ -252,6 +252,7 @@ private fun validateAccountForm(form: AccountForm, pairs: List<Pair<String, Stri
         }
         if (field.required && actual.none(String::isNotBlank)) return "请填写${field.label}"
         actual.forEach { value ->
+            if (field.name == "management_reason" && field.required && value.trim().length < 2) return "请填写至少 2 个字的操作理由"
             if (value.length > field.maxLength) return "${field.label}超过源站长度限制"
             if (field.type == "number" && value.isNotBlank()) {
                 val number = value.toDoubleOrNull() ?: return "${field.label}需要数字"

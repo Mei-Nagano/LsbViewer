@@ -119,7 +119,8 @@ internal fun SourceTopicContent(page: TopicPageData, session: Session, nav: NavH
                     onOpenLink = { url -> linkHandler?.invoke(Endpoints.abs(url)) },
                 )
             }
-            if (page.poll != null || page.essenceReview != null || page.essenceApplication != null || page.resourceVote != null || page.footerPanels.isNotEmpty()) {
+            if (page.poll != null || page.essenceReview != null || page.essenceApplication != null ||
+                page.resourceVote != null || page.footerPanels.isNotEmpty() || page.footerActions.isNotEmpty()) {
                 TopicInteractivePanels(page, session, actions, ui, onLogin = { nav.navigate("login") },
                     onRefresh = { actions.load(page.page, force = true) })
             }

@@ -113,7 +113,7 @@ internal fun HomeBody(
                                         val left = totalX <= -threshold
                                         val right = totalX >= threshold
                                         totalX = 0f
-                                        val categories = listOf(0, 1, 2, 4, 3, RANKING_COMBO)
+                                        val categories = listOf(0, 1, 2, 4, RANKING_COMBO, 3)
                                         val categoryIndex = categories.indexOf(c).coerceAtLeast(0)
                                         when {
                                             left && categoryIndex < categories.lastIndex ->

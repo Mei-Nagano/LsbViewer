@@ -9,7 +9,8 @@ internal fun topicLeadingItemCount(page: TopicPageData?, hasMainPost: Boolean, h
         (if (hasMainPost) 1 else 0) +
         (if (page?.treasurePool != null) 1 else 0) +
         (if (page != null && (page.poll != null || page.essenceReview != null ||
-            page.essenceApplication != null || page.resourceVote != null || page.footerPanels.isNotEmpty())) 1 else 0) +
+            page.essenceApplication != null || page.resourceVote != null ||
+            page.footerPanels.isNotEmpty() || page.footerActions.isNotEmpty())) 1 else 0) +
         (if (hasDanmaku) 1 else 0)
 
 internal fun topicMainItemIndex(page: TopicPageData?): Int = 1

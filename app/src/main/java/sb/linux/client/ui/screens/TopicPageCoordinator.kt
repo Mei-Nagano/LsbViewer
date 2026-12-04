@@ -254,6 +254,7 @@ internal class TopicPageCoordinator(
             forumMove = targetPage.forumMove ?: firstPage.forumMove,
             styledTags = targetPage.styledTags.ifEmpty { firstPage.styledTags },
             footerPanels = targetPage.footerPanels.ifEmpty { firstPage.footerPanels },
+            footerActions = targetPage.footerActions.ifEmpty { firstPage.footerActions },
             contentStyles = (firstPage.contentStyles + targetPage.contentStyles).distinct(),
             nodes = targetPage.nodes.ifEmpty { firstPage.nodes },
             stickerCollect = targetPage.stickerCollect ?: firstPage.stickerCollect,
