@@ -12,17 +12,28 @@ internal class HomePageService(
     private val observeSession: (HomeSessionObservation, Long) -> Unit,
     private val updateUnread: (Int) -> Unit,
 ) : HomeBrowseRepository {
-    override suspend fun load(sort: String, page: Int): HomePage = loadPath(buildPath(sort, page))
+    // 优选页只接受 before 游标翻页（?p= 会被源站忽略），按页码记住上一页给出的游标。
+    private val rankingCursors = mutableMapOf<Int, String>()
+
+    override suspend fun load(sort: String, page: Int): HomePage {
+        if (sort == RANKING_SORT && page <= 1) rankingCursors.clear()
+        return loadPath(buildPath(sort, page), sort, page)
+    }
 
     override suspend fun loadFollowing(view: FollowingView, page: Int, userId: Long): HomePage {
         check(userId > 0) { "登录后查看我的关注" }
         return loadPath(
             "/index.php?sort=following&follow_view=${view.sourceValue}&follow_uid=$userId&p=$page",
-            followingView = view,
+            "following", page, followingView = view,
         )
     }
 
-    private suspend fun loadPath(path: String, followingView: FollowingView? = null): HomePage {
+    private suspend fun loadPath(
+        path: String,
+        sort: String,
+        requestedPage: Int,
+        followingView: FollowingView? = null,
+    ): HomePage {
         val responseVersion = currentSessionVersion()
         val response = client.get(path)
         observeSession(observeHomeSession(response.html, response.code), responseVersion)
@@ -31,7 +42,15 @@ internal class HomePageService(
             check(response.code in 200..299 && !response.url.contains("/login")) { "登录已失效，请重新登录" }
             check(document.selectFirst(".user-follow-subtabs") != null) { "未解析到关注分类，请重新加载" }
         }
-        val (topics, pagination) = TopicListParser.parseTopicList(response.html)
+        val (topics, sourcePagination) = TopicListParser.parseTopicList(response.html)
+        // 优选没有页码，只有「下一页」带 before 游标的链接：把游标接到下一页，总页数按已知的下一页推算。
+        val pagination = if (sort == RANKING_SORT) {
+            val next = Regex("[?&]before=([^&\"']+)").find(
+                document.selectFirst(".pagination-bar a[href*=before]")?.attr("href").orEmpty(),
+            )?.groupValues?.get(1)
+            if (next != null) rankingCursors[requestedPage + 1] = next else rankingCursors.remove(requestedPage + 1)
+            requestedPage to if (next != null) requestedPage + 1 else requestedPage
+        } else sourcePagination
         if (currentSessionVersion() == responseVersion) updateUnread(NotificationHtmlParser.parseNotifyBadgeCount(response.html))
         val sidebar = runCatching { HomeSidebarHtmlParser.parseHomeSidebar(response.html) }.getOrNull()
         return HomePage(
@@ -43,6 +62,8 @@ internal class HomePageService(
     }
 
     private fun buildPath(sort: String, page: Int): String = when {
+        sort == RANKING_SORT -> rankingCursors[page]?.let { "/resource_vote_ranking?before=$it" }
+            ?: "/resource_vote_ranking"
         sort == "hot" -> "/hot_discussions?p=$page"
         sort == "footprint" -> "/unread_topic_notice_footprint?p=$page"
         sort == "essence" -> "/topic_essence_review_list?p=$page"
@@ -50,5 +71,9 @@ internal class HomePageService(
         sort == "featured" -> "/topic_featured?p=$page"
         page <= 1 -> "/index.php?sort=$sort"
         else -> "/index.php?sort=$sort&p=$page"
+    }
+
+    private companion object {
+        const val RANKING_SORT = "ranking"
     }
 }

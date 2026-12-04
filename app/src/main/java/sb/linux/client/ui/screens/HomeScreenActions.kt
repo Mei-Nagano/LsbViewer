@@ -23,7 +23,7 @@ internal class HomeScreenActions(
     private val pageState: HomePageUiState,
 ) {
     fun selectCombo(target: Int, direction: Int = if (target > session.homeBrowse.homeCombo) 1 else -1) {
-        val next = target.coerceIn(0, 4)
+        val next = target.coerceIn(0, RANKING_COMBO)
         if (next == session.homeBrowse.homeCombo) return
         scope.launch {
             categoryMotion.snapTo(direction * 72f)

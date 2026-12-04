@@ -96,25 +96,63 @@ internal fun InvitationManagementCard(node: AccountNode.Invitation, repository: 
     enabled: Boolean, onDirty: () -> Unit, onSubmit: (AccountForm, List<Pair<String, String>>) -> Unit) {
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
-    var copied by remember(node.link) { mutableStateOf(false) }
-    var quantity by remember(node.form) { mutableStateOf(node.form?.fields?.firstOrNull { it.name == "remaining_count" }?.value.orEmpty()) }
-    val target = quantity.toLongOrNull()?.times(node.cost.toLongOrNull() ?: 0L)
-    AccountSectionCard("我的分享链接", node.description) {
+    var copied by remember(node.link) { mutableStateOf("") }
+    fun copy(label: String, text: String) {
+        if (text.isBlank()) return
+        clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
+        copied = text
+    }
+    // 托管积分已改为购买邀请码：数量和单价来自源站表单，合计只做展示。
+    val purchase = node.purchase
+    var quantity by remember(purchase) {
+        mutableStateOf(purchase?.fields?.firstOrNull { it.name == "invite_center_quantity" }?.value.orEmpty())
+    }
+    var escrowQuantity by remember(node.form) {
+        mutableStateOf(node.form?.fields?.firstOrNull { it.name == "remaining_count" }?.value.orEmpty())
+    }
+    val escrowTarget = escrowQuantity.toLongOrNull()?.times(node.cost.toLongOrNull() ?: 0L)
+    val purchaseTotal = quantity.toLongOrNull()?.times(node.unitCost.toLongOrNull() ?: 0L)
+    AccountSectionCard(node.title.ifBlank { if (node.codes.isNotEmpty()) "我的邀请码" else "我的邀请链接" }, node.description) {
         val spacing = LocalAppSpacing.current
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.item)) {
+        if (node.link.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.item)) {
             Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Text(node.link.ifBlank { "暂无邀请链接" }, Modifier.padding(spacing.contentGap), style = MaterialTheme.typography.bodyMedium)
+                Text(node.link, Modifier.padding(spacing.contentGap), style = MaterialTheme.typography.bodyMedium)
             }
-            FilledTonalButton(onClick = { clipboard?.setPrimaryClip(ClipData.newPlainText("邀请链接", node.link)); copied = true },
-                enabled = node.link.isNotBlank()) { Text(if (copied) "已复制" else "复制") }
+            FilledTonalButton(onClick = { copy("邀请链接", node.link) }) { Text(if (copied == node.link) "已复制" else "复制") }
+        }
+        if (node.codes.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.item)) {
+                Text("可用邀请码 ${node.codes.size} 个", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                TextButton(onClick = { copy("邀请码", node.codes.joinToString("\n")) }) {
+                    Text(if (copied == node.codes.joinToString("\n")) "已复制全部" else "批量复制")
+                }
+            }
+            node.codes.forEach { code ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.item)) {
+                    Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text(code, Modifier.padding(spacing.contentGap), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    TextButton(onClick = { copy("邀请码", code) }) { Text(if (copied == code) "已复制" else "复制") }
+                }
+            }
+            Text("一个邀请码只能使用一次", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(spacing.item), verticalArrangement = Arrangement.spacedBy(spacing.inline)) {
-            TopicTagCapsule(node.status.ifBlank { "状态未知" }, color = MaterialTheme.colorScheme.secondaryContainer)
-            TopicTagCapsule("剩余可用次数 ${node.remaining.ifBlank { "—" }}")
+            if (node.status.isNotBlank()) TopicTagCapsule(node.status, color = MaterialTheme.colorScheme.secondaryContainer)
+            if (node.remaining.isNotBlank()) TopicTagCapsule("剩余可用次数 ${node.remaining}")
         }
-        AccountStatistics(listOf("已托管积分" to node.escrow, "调整后托管" to (target?.toString() ?: "—")))
+        if (node.form != null || node.escrow.isNotBlank()) {
+            AccountStatistics(listOf("已托管积分" to node.escrow, "调整后托管" to (escrowTarget?.toString() ?: "—")))
+        }
+        if (purchase != null || node.unitCost.isNotBlank()) {
+            AccountStatistics(listOf("邀请码单价" to node.unitCost.ifBlank { "—" }, "预计合计" to (purchaseTotal?.toString() ?: "—")))
+        }
         node.form?.let { form -> NativeAccountForm(form, repository, enabled, onDirty, onSubmit, embedded = true,
-            onValuesChange = { values -> quantity = values.firstOrNull { it.first == "remaining_count" }?.second.orEmpty() }) }
+            onValuesChange = { values -> escrowQuantity = values.firstOrNull { it.first == "remaining_count" }?.second.orEmpty() }) }
+        purchase?.let { form -> NativeAccountForm(form, repository, enabled, onDirty, onSubmit, embedded = true,
+            onValuesChange = { values -> quantity = values.firstOrNull { it.first == "invite_center_quantity" }?.second.orEmpty() }) }
         if (node.rule.isNotBlank()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Text(node.rule, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

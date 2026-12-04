@@ -41,6 +41,8 @@ class HomePageViewModel(
     private val accountUserId: Long = 0,
 ) : ViewModel() {
     private val accountFeed = currentSort in setOf("following", "footprint")
+    // 优选页用 before 游标续页，缓存的旧列表没有对应游标，不读也不写。
+    private val cachedFeed = !accountFeed && currentSort != "ranking"
     private val mutableState = MutableStateFlow(HomePageUiState(sidebar = cache.loadHomeSidebar()))
     val uiState = mutableState.asStateFlow()
 
@@ -55,11 +57,11 @@ class HomePageViewModel(
         mutableState.update { it.copy(pendingTopics = topics) }
 
     fun loadCachedHome(allowed: Boolean): List<TopicCard> =
-        if (allowed && !accountFeed) cache.loadHomeCache(currentSort) else emptyList()
+        if (allowed && cachedFeed) cache.loadHomeCache(currentSort) else emptyList()
 
     fun acceptPendingTopics(currentTopics: List<TopicCard>): List<TopicCard> {
         val merged = (mutableState.value.pendingTopics + currentTopics).distinctBy(TopicCard::topicId)
-        if (!accountFeed) cache.saveHomeCache(currentSort, merged)
+        if (cachedFeed) cache.saveHomeCache(currentSort, merged)
         mutableState.update { it.copy(pendingTopics = emptyList()) }
         return merged
     }
@@ -145,7 +147,7 @@ class HomePageViewModel(
         if (!append && !foldNew) {
             mutableState.update { it.copy(pendingTopics = emptyList(), scrollToTopVersion = it.scrollToTopVersion + 1) }
         }
-        if (!append && !accountFeed) cache.saveHomeCache(currentSort, items)
+        if (!append && cachedFeed) cache.saveHomeCache(currentSort, items)
         if (!append) refreshSidebar(loaded.sidebar)
     }
 

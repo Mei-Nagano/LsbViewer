@@ -71,6 +71,8 @@ data class TopicPageData(
     val forumMove: TopicForumMove? = null,
     val styledTags: List<SourceTopicTag> = emptyList(),
     val footerPanels: List<sb.linux.client.domain.account.AccountNode.Link> = emptyList(),
+    // 底部操作区里源站直接渲染好的表单（失活、置顶等），不经 data-panel-url 二次请求。
+    val footerActions: List<sb.linux.client.domain.account.AccountForm> = emptyList(),
     val contentStyles: List<String> = emptyList(),
     val nodes: List<sb.linux.client.domain.community.NodeLink> = emptyList(),
     val stickerCollect: sb.linux.client.domain.sticker.StickerCollectConfig? = null,

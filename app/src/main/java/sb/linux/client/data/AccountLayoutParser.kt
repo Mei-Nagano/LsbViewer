@@ -9,6 +9,7 @@ internal object AccountLayoutParser {
         root.selectFirst(".attachment-upload-storage") != null -> attachments(root, base)
         root.hasClass("sidebar-promotions-page") -> promotions(root, base, children)
         root.selectFirst(".invite-center-link") != null -> invitation(root, base, children)
+        root.selectFirst("[data-invite-center-code-list], [data-invite-center-unit-cost]") != null -> invitation(root, base, children)
         else -> null
     }
 
@@ -82,17 +83,43 @@ internal object AccountLayoutParser {
     }
 
     private fun invitation(root: Element, base: String, children: (Element) -> List<AccountNode>): List<AccountNode> {
-        val link = root.selectFirst(".invite-center-link")!!
-        val form = link.selectFirst(".invite-center-escrow-form")
-        val card = AccountNode.Invitation(link.selectFirst("input[data-invite-center-link]")?.attr("value").orEmpty(),
-            link.selectFirst("p.muted")?.text().orEmpty(), link.selectFirst(".invite-center-status-value")?.text().orEmpty(),
-            link.select(".invite-center-link-status strong").getOrNull(1)?.text().orEmpty(),
-            form?.attr("data-invite-center-escrow").orEmpty(), form?.attr("data-invite-center-cost").orEmpty(),
-            form?.let { AccountManagementParser.parseForm(it, base).copy(confirmation = "确认调整邀请数量与托管积分？设为 0 会关闭邀请并退回未使用的积分。") },
-            link.selectFirst(".invite-center-rule")?.text().orEmpty())
+        val card = root.selectFirst(".invite-center-link")
+        val scope = card ?: root
+        // 邀请码列表中的 input 与旧版固定邀请链接共用 data-invite-center-link，先按容器把两者分开。
+        val codeList = root.selectFirst("[data-invite-center-code-list], .invite-center-code-list")
+        val codes = codeList?.select("input[data-invite-center-link]")?.mapNotNull { input ->
+            input.attr("value").trim().takeIf(String::isNotBlank)
+        }.orEmpty()
+        val link = root.select("input[data-invite-center-link]").firstOrNull { input ->
+            codeList == null || input.parents().none { it === codeList }
+        }?.attr("value")?.trim().orEmpty()
+        val escrow = root.selectFirst("form.invite-center-escrow-form")
+        // 托管积分改为购买邀请码：单价写在表单上，数量字段固定为 invite_center_quantity。
+        val purchase = root.selectFirst("form[data-invite-center-unit-cost]")
+            ?: root.selectFirst("form:has(input[name=invite_center_quantity])")
+        val invitee = if (link.isNotBlank() || codes.isNotEmpty() || escrow != null || purchase != null)
+            listOf(AccountNode.Invitation(
+                link = link,
+                description = scope.selectFirst("p.muted")?.text().orEmpty(),
+                status = scope.selectFirst(".invite-center-status-value")?.text().orEmpty(),
+                remaining = scope.select(".invite-center-link-status strong").getOrNull(1)?.text().orEmpty(),
+                escrow = escrow?.attr("data-invite-center-escrow").orEmpty(),
+                cost = escrow?.attr("data-invite-center-cost").orEmpty(),
+                form = escrow?.let {
+                    AccountManagementParser.parseForm(it, base)
+                        .copy(confirmation = "确认调整邀请数量与托管积分？设为 0 会关闭邀请并退回未使用的积分。")
+                },
+                rule = scope.selectFirst(".invite-center-rule")?.text().orEmpty(),
+                title = scope.selectFirst("> strong")?.text()?.trim().orEmpty(),
+                codes = codes,
+                purchase = purchase?.let {
+                    AccountManagementParser.parseForm(it, base).copy(confirmation = "确认购买邀请码？积分会从钱包扣除。")
+                },
+                unitCost = purchase?.attr("data-invite-center-unit-cost").orEmpty(),
+            )) else emptyList()
         val stats = root.select(".invite-center-stats > div").map { it.selectFirst("span")?.text().orEmpty() to it.selectFirst("strong")?.text().orEmpty() }
         val users = root.selectFirst(".invite-center-list")
-        return listOf(card, AccountNode.Statistics(stats)) + listOfNotNull(users?.let {
+        return invitee + listOf(AccountNode.Statistics(stats)) + listOfNotNull(users?.let {
             val body = it.clone().apply { select("h2").remove() }
             AccountNode.Section(it.selectFirst("h2")?.text().orEmpty(), "", children(body))
         })

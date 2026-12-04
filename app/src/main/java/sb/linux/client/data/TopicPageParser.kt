@@ -251,6 +251,7 @@ internal object TopicPageParser {
             redPacket = RedPacketParser.parse(d),
             styledTags = d.selectFirst(".post-topic-title,h1.post-content-title,h1.topic-title")?.let { TopicSourceTagsParser.styled(it).filterNot { tag -> tag.classes.contains("resource_vote-rate") } }.orEmpty(),
             footerPanels = TopicSourceActionsParser.panels(d),
+            footerActions = TopicSourceActionsParser.inlineForms(d, Endpoints.abs("/topic/$fallbackId")),
             lottery = lottery,
             poll = poll,
             replyCaptcha = replyCaptcha,

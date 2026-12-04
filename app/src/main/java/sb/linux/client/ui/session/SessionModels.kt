@@ -41,8 +41,8 @@ class HomeBrowseState {
     var homeCombo by mutableIntStateOf(0)
     var homeSortDrawerOpen by mutableStateOf(true)
     var followingView by mutableStateOf(FollowingView.TOPICS)
-    // 旧七项索引保留，7/8/9 为热议、关注动态、足迹；10/11 为关注用户、粉丝。
-    val homeTabs = List(12) { HomeTabState() }
+    // 旧七项索引保留，7/8/9 为热议、关注动态、足迹；10/11 为关注用户、粉丝；12 为优选。
+    val homeTabs = List(13) { HomeTabState() }
 
     fun requestRefresh() { refreshRequest++ }
 }

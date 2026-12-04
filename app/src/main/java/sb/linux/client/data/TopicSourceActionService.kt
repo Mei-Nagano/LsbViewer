@@ -2,6 +2,7 @@ package sb.linux.client.data
 
 import java.net.URI
 import org.json.JSONObject
+import sb.linux.client.common.error.LsbException
 import sb.linux.client.common.network.Endpoints
 import sb.linux.client.domain.account.*
 import sb.linux.client.domain.topic.*
@@ -12,33 +13,39 @@ internal class TopicSourceActionService(private val client: LsbClient, private v
 
     suspend fun load(page: TopicPageData, url: String): AccountManagementPage {
         check(page.footerPanels.any { it.url == url }) { "源站未提供此操作面板" }
-        val response = client.get(sourceUrl(url))
-        check(response.code in 200..299 && !response.url.contains("/login")) { "操作面板不可用" }
-        val doc = SourceHtmlSupport.sourceDocument(response.html)
-        val forms = doc.select("form[action*=red_packet]").map { element ->
-            val copy = element.clone()
-            // JS 按红包类型启用这些字段，保留条件关系而不漏掉可切换的输入。
-            copy.select("[data-red-packet-type-field]").forEach { field ->
-                field.removeAttr("hidden"); field.select("[disabled]").removeAttr("disabled")
-            }
-            val parsed = AccountManagementParser.parseForm(copy, response.url)
-            parsed.copy(fields = parsed.fields.map { field -> when (field.name) {
-                "red_packet_approval_condition", "red_packet_settlement_days" -> field.copy(showWhenName = "red_packet_type", showWhenValue = "discussion")
-                "red_packet_fixed_amount" -> field.copy(showWhenName = "red_packet_type", showWhenValue = "random", showWhenDifferent = true)
-                "red_packet_total_amount" -> field.copy(showWhenName = "red_packet_type", showWhenValue = "random")
-                else -> field
-            } })
-        }
+        val target = sourceUrl(url)
+        val doc = SourceHtmlSupport.sourceDocument(fetchPanelHtml(target))
+        val forms = TopicSourceActionsParser.forms(doc, target)
         panels[page.topicId to page.csrf] = forms
         while (panels.size > 20) panels.remove(panels.keys.first())
-        val notice = doc.selectFirst(".red-packet-add > p,.red-packet-topup > p")?.text().orEmpty()
-        val nodes = listOfNotNull(notice.takeIf(String::isNotBlank)?.let { AccountNode.Text(it) }) + forms.map { AccountNode.Form(it) }
-        check(nodes.isNotEmpty()) { "源站当前未提供红包操作权限" }
+        val notice = doc.selectFirst(".red-packet-add > p,.red-packet-topup > p,.topic-management-panel > p")?.text().orEmpty()
+        val nodes = listOfNotNull(notice.takeIf(String::isNotBlank)?.let { AccountNode.Text(it) }) +
+            forms.map { AccountNode.Form(it) }
+        check(nodes.isNotEmpty()) { "源站当前未提供该操作" }
         return AccountManagementPage(url, nodes)
     }
 
+    /** 帖子底部操作面板由 topic_footer_actions 插件按需返回 {ok, html}；红包面板直接返回 HTML。 */
+    private suspend fun fetchPanelHtml(url: String): String {
+        val json = try {
+            client.getAjaxJsonForRepository(url)
+        } catch (error: LsbException) {
+            if (error.message == "接口未返回 JSON") null else throw error
+        }
+        if (json == null) {
+            val response = client.get(url)
+            check(response.code in 200..299 && !response.url.contains("/login")) { "操作面板不可用" }
+            return response.html
+        }
+        check(json.optBoolean("ok") || json.optInt("ok") == 1) {
+            json.optString("message").ifBlank { "操作面板不可用" }
+        }
+        return json.optString("html").takeIf(String::isNotBlank) ?: error("操作面板不可用")
+    }
+
     suspend fun submit(page: TopicPageData, form: AccountForm, fields: List<Pair<String, String>>): TopicActionResult {
-        val available = page.posts.flatMap { it.sourceActions } + panels[page.topicId to page.csrf].orEmpty()
+        val available = page.posts.flatMap { it.sourceActions } + page.footerActions +
+            panels[page.topicId to page.csrf].orEmpty()
         val original = available.firstOrNull { it.id == form.id } ?: error("操作表单已失效，请刷新帖子")
         val actions = listOf(original.action) + original.buttons.filter { it.enabled }.map { it.action }.filter(String::isNotBlank)
         check(form.method == "post" && form.action in actions && original.buttons.any { it.enabled }) { "源站当前不允许此操作" }

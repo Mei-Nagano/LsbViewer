@@ -2,6 +2,7 @@ package sb.linux.client.ui.navigation
 
 import android.net.Uri
 import sb.linux.client.common.network.Endpoints
+import sb.linux.client.ui.screens.RANKING_COMBO
 
 /** 明确映射已实现的页面；未知源站路径保留完整 URL，由站内网页承载。 */
 internal fun sourcePageRoute(url: String, accountId: Long): String? {
@@ -77,15 +78,19 @@ internal fun sourceHomeSelection(url: String): Pair<Int, Int>? {
     val uri = Uri.parse(Endpoints.abs(url))
     if (!Endpoints.isForumHost(uri.host)) return null
     val path = uri.path.orEmpty().trimEnd('/').ifBlank { "/" }
-    if (path !in setOf("/", "/index.php", "/topic_featured", "/hot_discussions", "/unread_topic_notice_footprint", "/topic_essence_review_list") ||
+    if (path !in setOf("/", "/index.php", "/topic_featured", "/hot_discussions", "/unread_topic_notice_footprint", "/topic_essence_review_list", "/resource_vote_ranking") ||
         !uri.getQueryParameter("a").isNullOrBlank() || uri.getQueryParameter("follow_view") in setOf("topics", "following", "followers") ||
         (uri.getQueryParameter("sort") == "following" && !uri.getQueryParameter("follow_uid").isNullOrBlank())) return null
     val sort = when (path) {
         "/topic_featured" -> "featured"; "/hot_discussions" -> "hot"
         "/unread_topic_notice_footprint" -> "footprint"; "/topic_essence_review_list" -> "essence"
+        // 优选用 before 游标翻页，当前游标不影响入口归类。
+        "/resource_vote_ranking" -> "ranking"
         else -> uri.getQueryParameter("sort") ?: "comment"
     }
-    val combo = when (sort) { "lucky" -> 1; "card" -> 2; "essence" -> 3; "red_packet" -> 4; else -> 0 }
+    val combo = when (sort) {
+        "lucky" -> 1; "card" -> 2; "essence" -> 3; "red_packet" -> 4; "ranking" -> RANKING_COMBO; else -> 0
+    }
     val tab = listOf("comment", "post", "featured", "hot", "following", "footprint").indexOf(sort)
     return if (combo > 0 || tab >= 0) combo to if (combo > 0) 1 else tab else null
 }

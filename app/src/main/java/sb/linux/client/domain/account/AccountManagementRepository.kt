@@ -46,7 +46,9 @@ sealed interface AccountNode {
     data class Promotion(val title: String, val description: String, val previewUrl: String, val targetUrl: String,
         val actions: List<AccountNode>, val previewLabel: String = "") : AccountNode
     data class Invitation(val link: String, val description: String, val status: String, val remaining: String,
-        val escrow: String, val cost: String, val form: AccountForm?, val rule: String) : AccountNode
+        val escrow: String, val cost: String, val form: AccountForm?, val rule: String,
+        val title: String = "", val codes: List<String> = emptyList(), val purchase: AccountForm? = null,
+        val unitCost: String = "") : AccountNode
 }
 
 data class ManagedAttachment(val name: String, val url: String, val preview: String, val meta: String,

@@ -17,7 +17,7 @@ import sb.linux.client.ui.feature.home.HomePageViewModel
 import sb.linux.client.ui.feature.home.HomePageViewModelFactory
 import sb.linux.client.ui.navigation.LocalMasterNav
 
-/** 源站首页排序入口；抽奖、发卡、红包和申精使用各自的独立列表。 */
+/** 源站首页排序入口；抽奖、发卡、红包、优选和申精使用各自的独立列表。 */
 internal val SORTS = listOf(
     "comment" to "新评论",
     "post" to "新帖子",
@@ -26,6 +26,9 @@ internal val SORTS = listOf(
     "following" to "关注",
     "footprint" to "足迹",
 )
+
+/** 首页分类组合：抽奖、发卡、申精、红包、优选各自对应独立的源站列表。 */
+internal const val RANKING_COMBO = 5
 
 /** 顶栏搜索范围值 → 中文标签 */
 internal fun fieldLabelOf(field: String): String = when (field) {
@@ -54,6 +57,7 @@ fun HomeScreen(
         2 -> 5
         3 -> 3
         4 -> 6
+        RANKING_COMBO -> 12
         else -> if (tabIndex == 4) when (followingView) {
             FollowingView.TOPICS -> 8
             FollowingView.FOLLOWING -> 10
@@ -66,6 +70,7 @@ fun HomeScreen(
         2 -> "card"
         3 -> "essence"
         4 -> "red_packet"
+        RANKING_COMBO -> "ranking"
         else -> SORTS[tabIndex.coerceIn(0, SORTS.size - 1)].first
     }
     // 首页分类生效的滚动模式（浏览设置可按分类覆盖，3.13）

@@ -53,13 +53,18 @@ private fun TopicActionForms(forms: List<AccountForm>, context: TopicSourceActio
 @Composable
 internal fun TopicFooterSourceActions(page: TopicPageData, session: Session, interactions: TopicInteractionViewModel,
     onRefresh: () -> Unit) {
-    if (page.footerPanels.isEmpty() || !session.account.loginState.loggedIn) return
+    val loggedIn = session.account.loginState.loggedIn
+    if ((page.footerPanels.isEmpty() && page.footerActions.isEmpty()) || !loggedIn) return
     val owner = session.accountIdentityVersion
     var open by remember(page, owner) { mutableStateOf<String?>(null) }
     var panel by remember(page, owner) { mutableStateOf<AccountManagementPage?>(null) }
     var loading by remember(page, owner) { mutableStateOf(false) }
     var error by remember(page, owner) { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 源站直接渲染好的底部操作（如作者失活、置顶）无需再请求面板。
+        if (page.footerActions.isNotEmpty()) {
+            TopicActionForms(page.footerActions, TopicSourceActionContext(page, session, interactions, onRefresh))
+        }
         page.footerPanels.forEach { link -> OutlinedButton(shape = RoundedCornerShape(12.dp), enabled = !loading, onClick = {
             if (open == link.url && error == null) { open = null; panel = null }
             else {

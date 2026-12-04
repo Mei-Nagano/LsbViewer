@@ -91,7 +91,7 @@ internal class AccountManagementService(private val client: LsbClient) : Account
             is AccountNode.Section -> findForms(it.children)
             is AccountNode.Actions -> findForms(it.children)
             is AccountNode.Storage -> listOfNotNull(it.form)
-            is AccountNode.Invitation -> listOfNotNull(it.form)
+            is AccountNode.Invitation -> listOfNotNull(it.form, it.purchase)
             is AccountNode.Attachments -> listOfNotNull(it.batchForm) + it.files.flatMap { file -> file.actions.map { action -> action.form } }
             is AccountNode.Promotion -> findForms(it.actions)
             else -> emptyList()

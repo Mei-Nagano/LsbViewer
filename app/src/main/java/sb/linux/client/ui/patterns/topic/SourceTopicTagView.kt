@@ -32,6 +32,8 @@ internal fun SourceTopicTagView(tag: SourceTopicTag, modifier: Modifier = Modifi
         "pending" in classes && "community-lottery-title-status" in classes -> "brand"
         "pending" in classes || "is-random" in classes || "pinned" in classes || "hot-discussions-badge" in classes ||
             "topic-management-featured-badge" in classes || "community-lottery-title-status" in classes -> "warning"
+        // 失活在源站是灰底弱化态，不跟着主题色报错。
+        "topic-management-inactive-badge" in classes -> "text-muted"
         else -> "brand"
     }
     val backgroundRole = if (role == "text-muted") "line-soft" else "$role-soft"
